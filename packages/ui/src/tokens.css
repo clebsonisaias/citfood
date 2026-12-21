@@ -1,0 +1,14 @@
+/* Tokens da marca CITfood (D-008). Laranja (--cf-promo) só em promoções, cupons e selos. */
+:root {
+  --cf-teal: #008b87;
+  --cf-teal-deep: #036271;
+  --cf-mint: #00c896;
+  --cf-white: #ffffff;
+  --cf-ink: #13201f;
+  --cf-muted: #55615f;
+  --cf-surface: #f4f6f5;
+  --cf-border: #e2e8e6;
+  --cf-promo: #ff8a3d;
+  --cf-promo-ink: #3a1500;
+  --cf-radius: 16px;
+}
