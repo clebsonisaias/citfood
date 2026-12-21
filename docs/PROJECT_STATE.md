@@ -2,6 +2,7 @@
 
 **Estado atual:** Entrega 1 (base) publicada no Coolify (21/12/2026), projeto "CITfood": web https://citfood.187.53.114.79.sslip.io, API https://api-citfood.187.53.114.79.sslip.io. Revisão do Codex ainda pendente.
 **Última alteração (21/12/2026):** publicação no Coolify (Postgres/PostGIS, Redis, api, worker, web); imagem node escolhe api/worker pelo build arg `APP`. Health check do Coolify usa host 127.0.0.1 (localhost vira ::1 no Alpine).
+**UI (21/12/2026):** revisão com as skills de UX aplicada no PR de revisão de UI (ainda não publicada).
 **Decisões relevantes:** D-006 Mercado Pago; D-011 sessão/CSRF; D-012 Codex no Mac. Ver `docs/DECISIONS.md`.
 **Testes realizados (21/12/2026):** 24 testes passando (15 domínio, 1 migração/PostGIS, 8 API com Postgres e Redis reais); lint e typecheck sem erros; build de todos os apps; `/health` da API e da web respondendo ok; teste no navegador (iPhone 13) do cadastro pela tela Entrar com cookie httpOnly; `pnpm audit --prod` sem vulnerabilidades. Imagens Docker construídas e rodando no Coolify; `/health` da API (banco e Redis ok) e `/api/health` da web ok em produção; CORS web→API ok. Cadastro real em produção ainda não testado.
 
