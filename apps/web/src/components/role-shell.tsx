@@ -6,12 +6,12 @@ export function RoleShell({ title, subtitle, next }: { title: string; subtitle: 
   return (
     <main className="min-h-dvh bg-teal-deep text-white">
       <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-10">
-        <Link href="/" aria-label="Voltar ao início">
+        <Link href="/" aria-label="CITfood, voltar ao início" className="w-fit">
           <Logo />
         </Link>
-        <h1 className="text-3xl font-bold">{title}</h1>
+        <h1 className="text-3xl font-semibold">{title}</h1>
         <p className="text-white/80">{subtitle}</p>
-        <p className="rounded-2xl bg-white/10 p-4 text-sm">Próxima entrega: {next}</p>
+        <p className="rounded-2xl bg-white/10 p-4 text-sm"><span className="font-semibold">Em breve:</span> {next}.</p>
         <Link
           href="/entrar"
           className="inline-flex min-h-11 w-fit items-center rounded-xl bg-white px-5 font-semibold text-teal-deep"

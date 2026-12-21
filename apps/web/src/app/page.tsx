@@ -1,27 +1,38 @@
 import Link from "next/link";
+import { BottomNav } from "@/components/bottom-nav";
+import { IconBowl, IconBox, IconBurger, IconCake, IconChevronDown, IconPin, IconPizza, IconSearch, IconSushi } from "@/components/icons";
 import { Logo } from "@/components/logo";
 
 const CATEGORIES = [
-  { name: "Lanches", ab: "Lc" },
-  { name: "Pizza", ab: "Pz" },
-  { name: "Açaí", ab: "Aç" },
-  { name: "Japonesa", ab: "Jp" },
-  { name: "Marmita", ab: "Mm" },
-  { name: "Doces", ab: "Dc" },
+  { name: "Lanches", Icon: IconBurger },
+  { name: "Pizza", Icon: IconPizza },
+  { name: "Açaí", Icon: IconBowl },
+  { name: "Japonesa", Icon: IconSushi },
+  { name: "Marmita", Icon: IconBox },
+  { name: "Doces", Icon: IconCake },
 ];
 
 export default function Home() {
   return (
-    <main className="mx-auto min-h-dvh max-w-md bg-surface pb-24">
-      <header className="flex flex-col gap-4 rounded-b-3xl bg-teal px-5 pb-6 pt-5 text-white">
-        <div className="flex items-center justify-between">
-          <button type="button" className="flex min-h-11 flex-col items-start text-left">
-            <span className="text-xs text-white/80">Entregar em</span>
-            <span className="text-[15px] font-semibold">Escolha seu endereço</span>
+    <main className="mx-auto min-h-dvh max-w-md bg-surface pb-28 md:border-x md:border-line">
+      <header className="flex flex-col gap-4 bg-teal px-5 pb-6 pt-4 text-white md:rounded-none rounded-b-3xl">
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            className="-ml-2 flex min-h-11 items-center gap-2 rounded-xl px-2 text-left hover:bg-white/10"
+          >
+            <IconPin className="h-5 w-5 flex-none text-mint" />
+            <span className="flex flex-col">
+              <span className="text-xs text-white/80">Entregar em</span>
+              <span className="flex items-center gap-1 text-[15px] font-semibold">
+                Escolha seu endereço
+                <IconChevronDown className="h-4 w-4" />
+              </span>
+            </span>
           </button>
           <Link
             href="/entrar"
-            className="inline-flex min-h-11 items-center rounded-xl bg-white/15 px-4 text-sm font-semibold"
+            className="inline-flex min-h-11 items-center rounded-xl bg-white px-4 text-sm font-semibold text-teal-deep hover:bg-white/90"
           >
             Entrar
           </Link>
@@ -32,66 +43,57 @@ export default function Home() {
           </h1>
           <span className="text-xs text-white/80">by CITmax</span>
         </div>
-        <label className="flex h-12 items-center gap-3 rounded-2xl bg-white px-4 text-muted">
-          <span className="sr-only">Buscar</span>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <circle cx="11" cy="11" r="7" />
-            <path d="m21 21-4.3-4.3" />
-          </svg>
+        <form role="search" action="/" className="flex h-12 items-center gap-3 rounded-2xl bg-white px-4 text-muted focus-within:ring-2 focus-within:ring-mint">
+          <label htmlFor="buscar" className="sr-only">Buscar pratos e restaurantes</label>
+          <IconSearch className="h-5 w-5 flex-none" />
           <input
+            id="buscar"
+            name="q"
             type="search"
+            enterKeyHint="search"
             placeholder="Buscar pratos e restaurantes"
-            className="flex-1 bg-transparent text-[15px] text-ink outline-none"
+            className="min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-muted"
           />
-        </label>
+        </form>
       </header>
 
-      <nav aria-label="Categorias" className="flex gap-3 overflow-x-auto px-5 py-4">
-        {CATEGORIES.map((c) => (
-          <button key={c.name} type="button" className="flex w-[68px] flex-none flex-col items-center gap-1.5 text-xs font-medium">
-            <span className="grid h-[60px] w-[60px] place-items-center rounded-2xl bg-white font-logo text-xl text-teal-deep ring-1 ring-line">
-              {c.ab}
-            </span>
-            {c.name}
-          </button>
-        ))}
-      </nav>
-
-      <section className="mx-5 flex items-center justify-between gap-3 rounded-3xl bg-promo p-5" aria-label="Promoção">
-        <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-bold tracking-wide text-promo-ink">CLIENTE CITMAX</span>
-          <strong className="text-xl leading-tight text-promo-ink">Frete grátis no seu 1º pedido</strong>
-          <span className="text-sm text-promo-ink">Cupom disponível no lançamento</span>
-        </div>
+      <section aria-labelledby="cat-title" className="pt-5">
+        <h2 id="cat-title" className="sr-only">Categorias</h2>
+        <ul className="flex snap-x scroll-px-5 gap-3 overflow-x-auto px-5 pb-1 [scrollbar-width:none]">
+          {CATEGORIES.map(({ name, Icon }) => (
+            <li key={name} className="flex-none snap-start">
+              <button type="button" className="flex w-[72px] flex-col items-center gap-1.5 rounded-2xl text-sm font-medium text-ink">
+                <span className="grid h-16 w-16 place-items-center rounded-2xl bg-white text-teal-deep ring-1 ring-line hover:ring-teal">
+                  <Icon className="h-7 w-7" />
+                </span>
+                {name}
+              </button>
+            </li>
+          ))}
+        </ul>
       </section>
 
-      <section className="px-5 pt-6">
-        <h2 className="mb-3 text-xl font-bold">Lojas perto de você</h2>
-        <div className="rounded-2xl border border-dashed border-line bg-white p-6 text-center">
-          <p className="font-semibold">Os restaurantes aparecem aqui em breve.</p>
-          <p className="mt-1 text-sm text-muted">Estamos cadastrando os parceiros da sua região.</p>
-        </div>
+      <section className="mx-5 mt-5 flex flex-col gap-1.5 rounded-3xl bg-promo p-5 text-promo-ink" aria-label="Promoção">
+        <span className="text-xs font-semibold uppercase tracking-wide">Cliente CITmax</span>
+        <strong className="text-xl font-semibold leading-tight">Frete grátis no seu 1º pedido</strong>
+        <span className="text-sm">Cupom disponível no lançamento</span>
       </section>
 
-      <nav
-        aria-label="Menu principal"
-        className="fixed inset-x-0 bottom-0 mx-auto grid h-[76px] max-w-md grid-cols-4 border-t border-line bg-white text-[11px]"
-      >
-        {[
-          ["Início", "/"],
-          ["Busca", "/"],
-          ["Pedidos", "/entrar"],
-          ["Perfil", "/entrar"],
-        ].map(([label, href], i) => (
+      <section aria-labelledby="lojas-title" className="px-5 pt-7">
+        <h2 id="lojas-title" className="mb-3 text-xl font-semibold">Lojas perto de você</h2>
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-line bg-white p-6 text-center">
+          <p className="font-semibold">Os restaurantes aparecem aqui em breve</p>
+          <p className="text-sm text-muted">Estamos cadastrando os parceiros da sua região.</p>
           <Link
-            key={label}
-            href={href!}
-            className={`flex flex-col items-center justify-center gap-1 ${i === 0 ? "font-semibold text-teal" : "text-muted"}`}
+            href="/parceiro"
+            className="mt-1 inline-flex min-h-11 items-center rounded-xl border border-teal px-4 text-sm font-semibold text-teal-deep hover:bg-teal/5"
           >
-            {label}
+            Cadastrar meu restaurante
           </Link>
-        ))}
-      </nav>
+        </div>
+      </section>
+
+      <BottomNav current="Início" />
     </main>
   );
 }

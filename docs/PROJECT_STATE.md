@@ -1,16 +1,16 @@
 # CITfood — Estado do projeto
 
-**Estado atual:** Entrega 1 (base) implementada e testada localmente; aguardando repositório no GitHub e revisão do Codex.
-**Última alteração (21/12/2026):** monorepo, PWA, API com auth e /health, banco com PostGIS, worker, Docker e CI.
+**Estado atual:** Entrega 1 (base) publicada no Coolify (21/12/2026), projeto "CITfood": web https://citfood.187.53.114.79.sslip.io, API https://api-citfood.187.53.114.79.sslip.io. Revisão do Codex ainda pendente.
+**Última alteração (21/12/2026):** publicação no Coolify (Postgres/PostGIS, Redis, api, worker, web); imagem node escolhe api/worker pelo build arg `APP`. Health check do Coolify usa host 127.0.0.1 (localhost vira ::1 no Alpine).
+**UI (21/12/2026):** revisão com as skills de UX aplicada no PR de revisão de UI (ainda não publicada).
 **Decisões relevantes:** D-006 Mercado Pago; D-011 sessão/CSRF; D-012 Codex no Mac. Ver `docs/DECISIONS.md`.
-**Testes realizados (21/12/2026):** 24 testes passando (15 domínio, 1 migração/PostGIS, 8 API com Postgres e Redis reais); lint e typecheck sem erros; build de todos os apps; `/health` da API e da web respondendo ok; teste no navegador (iPhone 13) do cadastro pela tela Entrar com cookie httpOnly; `pnpm audit --prod` sem vulnerabilidades. Imagens Docker **não** testadas (sem Docker no ambiente).
+**Testes realizados (21/12/2026):** 24 testes passando (15 domínio, 1 migração/PostGIS, 8 API com Postgres e Redis reais); lint e typecheck sem erros; build de todos os apps; `/health` da API e da web respondendo ok; teste no navegador (iPhone 13) do cadastro pela tela Entrar com cookie httpOnly; `pnpm audit --prod` sem vulnerabilidades. Imagens Docker construídas e rodando no Coolify; `/health` da API (banco e Redis ok) e `/api/health` da web ok em produção; CORS web→API ok. Cadastro real em produção ainda não testado.
 
 ## Pendências
 - Receber os SVGs do logo.
-- Criar o repositório `clebsonisaias/citfood` e dar acesso ao app do Claude.
 - Revisão do Codex da entrega 1 (no Mac, fora do iCloud).
-- Testar as imagens Docker (CI ou Coolify staging).
-- Domínio para o Coolify.
+- Testar o cadastro pela tela Entrar em produção.
+- Domínio próprio (hoje sslip.io). O Coolify publica a partir do branch `claude/project-thread-3g8c52`; trocar para `main` após o merge.
 
 ## Plano de entregas (Etapa 3)
 1. ✅ **Base:** monorepo, CI, Docker, Postgres/PostGIS/Redis, auth e papéis, tokens da marca, health checks.
