@@ -1,0 +1,20 @@
+@import "tailwindcss";
+@import "@citfood/ui/tokens.css";
+
+@theme {
+  --color-teal: #008b87;
+  --color-teal-deep: #036271;
+  --color-mint: #00c896;
+  --color-ink: #13201f;
+  --color-muted: #55615f;
+  --color-surface: #f4f6f5;
+  --color-line: #e2e8e6;
+  --color-promo: #ff8a3d;
+  --color-promo-ink: #3a1500;
+  --font-logo: var(--font-righteous), system-ui, sans-serif;
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+}
+
+html { -webkit-text-size-adjust: 100%; }
+body { background: var(--color-surface); color: var(--color-ink); }
+:focus-visible { outline: 3px solid var(--color-mint); outline-offset: 2px; }
