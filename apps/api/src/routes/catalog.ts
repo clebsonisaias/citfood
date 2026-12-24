@@ -1,0 +1,122 @@
+import type { FastifyInstance } from "fastify";
+import { and, asc, desc, eq } from "drizzle-orm";
+import { addresses, menuCategories, products, stores, type Database } from "@citfood/db";
+import { addressInputSchema, type LatLng } from "@citfood/shared";
+import type { Geocoder } from "../services/geocoder.js";
+import { GeocoderUnavailableError } from "../services/geocoder.js";
+import { HttpError, parse, parseId, resolveCoords } from "../services/http.js";
+import { deliveryQuote, ownAddress, type AddressRow, type StoreRow } from "../services/quote.js";
+
+const MAX_ADDRESSES = 10;
+
+const publicAddress = ({ userId: _u, lat: _la, lng: _ln, createdAt: _c, ...a }: AddressRow) => a;
+
+/** Dados da loja que qualquer pessoa pode ver (sem documento, dono, comissão ou coordenadas). */
+const publicStore = (s: StoreRow, to: LatLng | null) => ({
+  id: s.id,
+  slug: s.slug,
+  name: s.name,
+  description: s.description,
+  category: s.category,
+  neighborhood: s.neighborhood,
+  city: s.city,
+  isOpen: s.isOpen,
+  minOrder: s.minOrder,
+  etaMinutes: s.etaMinutes,
+  feeFrom: s.feeBase,
+  delivery: to ? deliveryQuote(s, to) : null,
+});
+
+export async function loadMenu(db: Database, storeId: string) {
+  const [categories, items] = await Promise.all([
+    db.select().from(menuCategories).where(eq(menuCategories.storeId, storeId)).orderBy(asc(menuCategories.createdAt)),
+    db.select().from(products).where(eq(products.storeId, storeId)).orderBy(asc(products.createdAt)),
+  ]);
+  return categories.map((c) => ({
+    id: c.id,
+    name: c.name,
+    products: items
+      .filter((p) => p.categoryId === c.id)
+      .map((p) => ({
+        id: p.id,
+        categoryId: p.categoryId,
+        name: p.name,
+        description: p.description,
+        price: p.price,
+        available: p.available,
+        optionGroups: p.optionGroups,
+      })),
+  }));
+}
+
+export async function catalogRoutes(app: FastifyInstance, opts: { db: Database; geocoder: Geocoder }) {
+  const { db, geocoder } = opts;
+  const geoLimit = { config: { rateLimit: { max: 20, timeWindow: "1 minute" } }, preHandler: app.requireUser };
+
+  /** O endereço escolhido vai por id: coordenadas do cliente não aparecem em URL nem em log. */
+  const destination = async (userId: string | undefined, addressId: unknown) =>
+    userId && typeof addressId === "string" && addressId ? ownAddress(db, userId, parseId(addressId)) : null;
+
+  app.get<{ Querystring: { addressId?: string } }>("/stores", async (req) => {
+    const to = await destination(req.user?.id, req.query.addressId);
+    const rows = await db.select().from(stores).where(eq(stores.status, "active")).orderBy(asc(stores.name));
+    const list = rows.map((s) => publicStore(s, to));
+    // Abertas e dentro da área primeiro; depois, a mais próxima.
+    const rank = (s: (typeof list)[number]) => (s.isOpen ? 0 : 2) + (s.delivery && !s.delivery.available ? 1 : 0);
+    return {
+      stores: list.sort((a, b) => rank(a) - rank(b) || (a.delivery?.distanceM ?? 0) - (b.delivery?.distanceM ?? 0)),
+    };
+  });
+
+  app.get<{ Params: { slug: string }; Querystring: { addressId?: string } }>("/stores/:slug", async (req) => {
+    const [store] = await db
+      .select()
+      .from(stores)
+      .where(and(eq(stores.slug, req.params.slug), eq(stores.status, "active")));
+    if (!store) throw new HttpError(404, "STORE_NOT_FOUND");
+    const to = await destination(req.user?.id, req.query.addressId);
+    const menu = await loadMenu(db, store.id);
+    return { store: publicStore(store, to), menu: menu.filter((c) => c.products.length > 0) };
+  });
+
+  app.get<{ Params: { cep: string } }>("/geo/cep/:cep", geoLimit, async (req) => {
+    if (!/^\d{8}$/.test(req.params.cep)) throw new HttpError(400, "VALIDATION");
+    try {
+      const found = await geocoder.lookupCep(req.params.cep);
+      if (!found) throw new HttpError(404, "CEP_NOT_FOUND");
+      return found;
+    } catch (e) {
+      if (e instanceof GeocoderUnavailableError) throw new HttpError(503, "GEOCODER_UNAVAILABLE");
+      throw e;
+    }
+  });
+
+  app.get("/me/addresses", { preHandler: app.requireUser }, async (req) => {
+    const rows = await db
+      .select()
+      .from(addresses)
+      .where(eq(addresses.userId, req.user!.id))
+      .orderBy(desc(addresses.createdAt));
+    return { addresses: rows.map(publicAddress) };
+  });
+
+  app.post("/me/addresses", geoLimit, async (req, reply) => {
+    const input = parse(addressInputSchema, req.body);
+    const userId = req.user!.id;
+    if ((await db.$count(addresses, eq(addresses.userId, userId))) >= MAX_ADDRESSES)
+      throw new HttpError(409, "TOO_MANY_ADDRESSES");
+    const point = await resolveCoords(geocoder, input);
+    const { street, number, complement, neighborhood, city, state, zip } = input;
+    const [row] = await db
+      .insert(addresses)
+      .values({ street, number, complement, neighborhood, city, state, zip, lat: point.lat, lng: point.lng, userId })
+      .returning();
+    return reply.code(201).send({ address: publicAddress(row!) });
+  });
+
+  app.delete<{ Params: { id: string } }>("/me/addresses/:id", { preHandler: app.requireUser }, async (req, reply) => {
+    const id = parseId(req.params.id);
+    await db.delete(addresses).where(and(eq(addresses.id, id), eq(addresses.userId, req.user!.id)));
+    return reply.code(204).send();
+  });
+}

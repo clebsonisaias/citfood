@@ -20,14 +20,14 @@ export async function deleteSession(db: Database, token: string) {
 
 export async function loadUserBySession(db: Database, token: string): Promise<PublicUser | null> {
   const rows = await db
-    .select({ id: users.id, name: users.name, email: users.email, status: users.status })
+    .select({ id: users.id, name: users.name, email: users.email, phone: users.phone, status: users.status })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .where(and(eq(sessions.tokenHash, hashToken(token)), gt(sessions.expiresAt, new Date())))
     .limit(1);
   const u = rows[0];
   if (!u || u.status !== "active") return null;
-  return { id: u.id, name: u.name, email: u.email, roles: await loadRoles(db, u.id) };
+  return { id: u.id, name: u.name, email: u.email, phone: u.phone, roles: await loadRoles(db, u.id) };
 }
 
 export async function loadRoles(db: Database, userId: string): Promise<Role[]> {

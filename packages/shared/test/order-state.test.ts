@@ -21,8 +21,11 @@ describe("máquina de estados do pedido", () => {
     expect(canTransition("PLACED", "CANCELLED", "customer")).toBe(true);
     expect(canTransition("ACCEPTED", "CANCELLED", "customer")).toBe(false);
   });
-  it("loja não marca como entregue nem aceita pedido não pago", () => {
-    expect(canTransition("PICKED_UP", "DELIVERED", "merchant")).toBe(false);
+  it("loja confirma a entrega (sem app do entregador), mas só depois de sair", () => {
+    expect(canTransition("PICKED_UP", "DELIVERED", "merchant")).toBe(true);
+    expect(canTransition("READY", "DELIVERED", "merchant")).toBe(false);
+  });
+  it("loja não aceita pedido não pago", () => {
     expect(canTransition("PENDING_PAYMENT", "ACCEPTED", "merchant")).toBe(false);
   });
   it("estados terminais não têm saída", () => {

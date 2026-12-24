@@ -1,5 +1,20 @@
 import { sql } from "drizzle-orm";
-import { index, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  check,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { ORDER_STATUSES, STORE_STATUSES, type AddressSnapshot, type OptionGroup, type PricedLine } from "@citfood/shared";
 
 export const roleEnum = pgEnum("role", ["customer", "merchant", "courier", "admin"]);
 export const userStatusEnum = pgEnum("user_status", ["active", "blocked"]);
@@ -58,4 +73,194 @@ export const outbox = pgTable(
     publishedAt: timestamp("published_at", { withTimezone: true }),
   },
   (t) => [index("outbox_unpublished_idx").on(t.createdAt).where(sql`${t.publishedAt} is null`)],
+);
+
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull().defaultNow();
+
+const addressColumns = () => ({
+  street: text("street").notNull(),
+  number: text("number").notNull(),
+  complement: text("complement"),
+  neighborhood: text("neighborhood").notNull(),
+  city: text("city").notNull(),
+  state: text("state").notNull(),
+  zip: text("zip").notNull(),
+  lat: doublePrecision("lat").notNull(),
+  lng: doublePrecision("lng").notNull(),
+});
+
+export const addresses = pgTable(
+  "addresses",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    ...addressColumns(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("addresses_user_idx").on(t.userId)],
+);
+
+export const storeStatusEnum = pgEnum("store_status", STORE_STATUSES);
+
+export const stores = pgTable(
+  "stores",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Uma loja por conta no MVP. */
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => users.id),
+    name: text("name").notNull(),
+    slug: text("slug").notNull(),
+    description: text("description"),
+    category: text("category").notNull(),
+    phone: text("phone").notNull(),
+    document: text("document").notNull(),
+    ...addressColumns(),
+    status: storeStatusEnum("status").notNull().default("pending"),
+    isOpen: boolean("is_open").notNull().default(false),
+    minOrder: integer("min_order").notNull().default(0),
+    /** Tempo médio do pedido aceito até a entrega. */
+    etaMinutes: integer("eta_minutes").notNull().default(40),
+    feeBaseKm: doublePrecision("fee_base_km").notNull(),
+    feeBase: integer("fee_base").notNull(),
+    feePerKm: integer("fee_per_km").notNull(),
+    maxKm: doublePrecision("max_km").notNull(),
+    commissionBps: integer("commission_bps").notNull().default(0),
+    /** Número do último pedido da loja (sequência por loja). */
+    lastOrderNumber: integer("last_order_number").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("stores_slug_uq").on(t.slug),
+    uniqueIndex("stores_owner_uq").on(t.ownerId),
+    index("stores_status_idx").on(t.status),
+    check("stores_money_ck", sql`${t.minOrder} >= 0 and ${t.feeBase} >= 0 and ${t.feePerKm} >= 0`),
+  ],
+);
+
+export const menuCategories = pgTable(
+  "menu_categories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storeId: uuid("store_id")
+      .notNull()
+      .references(() => stores.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("menu_categories_store_idx").on(t.storeId)],
+);
+
+export const products = pgTable(
+  "products",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storeId: uuid("store_id")
+      .notNull()
+      .references(() => stores.id, { onDelete: "cascade" }),
+    categoryId: uuid("category_id")
+      .notNull()
+      .references(() => menuCategories.id),
+    name: text("name").notNull(),
+    description: text("description"),
+    price: integer("price").notNull(),
+    available: boolean("available").notNull().default(true),
+    /** Grupos de adicionais (D-013): editados sempre junto com o item, por isso ficam na mesma linha. */
+    optionGroups: jsonb("option_groups").$type<OptionGroup[]>().notNull().default([]),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("products_store_idx").on(t.storeId),
+    index("products_category_idx").on(t.categoryId),
+    check("products_price_ck", sql`${t.price} >= 0`),
+  ],
+);
+
+export const orderStatusEnum = pgEnum("order_status", ORDER_STATUSES);
+export const paymentMethodEnum = pgEnum("payment_method", ["cash"]);
+
+export const orders = pgTable(
+  "orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storeId: uuid("store_id")
+      .notNull()
+      .references(() => stores.id),
+    customerId: uuid("customer_id")
+      .notNull()
+      .references(() => users.id),
+    number: integer("number").notNull(),
+    status: orderStatusEnum("status").notNull(),
+    customerName: text("customer_name").notNull(),
+    customerPhone: text("customer_phone").notNull(),
+    address: jsonb("address").$type<AddressSnapshot>().notNull(),
+    lat: doublePrecision("lat").notNull(),
+    lng: doublePrecision("lng").notNull(),
+    distanceM: integer("distance_m").notNull(),
+    subtotal: integer("subtotal").notNull(),
+    deliveryFee: integer("delivery_fee").notNull(),
+    total: integer("total").notNull(),
+    commissionBps: integer("commission_bps").notNull(),
+    paymentMethod: paymentMethodEnum("payment_method").notNull(),
+    changeFor: integer("change_for"),
+    etaMinutes: integer("eta_minutes").notNull(),
+    /** Sem resposta da loja até aqui, o pedido é recusado pelo sistema. */
+    respondBy: timestamp("respond_by", { withTimezone: true }).notNull(),
+    cancelReason: text("cancel_reason"),
+    idempotencyKey: uuid("idempotency_key").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("orders_store_number_uq").on(t.storeId, t.number),
+    uniqueIndex("orders_idempotency_uq").on(t.customerId, t.idempotencyKey),
+    index("orders_customer_idx").on(t.customerId, t.createdAt),
+    index("orders_store_idx").on(t.storeId, t.createdAt),
+    index("orders_unanswered_idx").on(t.respondBy).where(sql`${t.status} = 'PLACED'`),
+    check("orders_total_ck", sql`${t.total} = ${t.subtotal} + ${t.deliveryFee}`),
+    check("orders_change_ck", sql`${t.changeFor} is null or ${t.changeFor} >= ${t.total}`),
+  ],
+);
+
+/** Cópia do item no momento da compra: mudar o cardápio não altera pedidos antigos. */
+export const orderItems = pgTable(
+  "order_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
+    position: integer("position").notNull(),
+    name: text("name").notNull(),
+    quantity: integer("quantity").notNull(),
+    unitPrice: integer("unit_price").notNull(),
+    total: integer("total").notNull(),
+    options: jsonb("options").$type<PricedLine["options"]>().notNull(),
+    notes: text("notes"),
+  },
+  (t) => [index("order_items_order_idx").on(t.orderId)],
+);
+
+export const orderEvents = pgTable(
+  "order_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    from: orderStatusEnum("from_status"),
+    to: orderStatusEnum("to_status").notNull(),
+    actor: text("actor").notNull(),
+    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    reason: text("reason"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("order_events_order_idx").on(t.orderId, t.createdAt)],
 );

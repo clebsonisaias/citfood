@@ -12,6 +12,9 @@ export const ORDER_STATUSES = [
 ] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
+/** Tempo que a loja tem para responder a um pedido novo antes da recusa automática. */
+export const MERCHANT_RESPONSE_MINUTES = 8;
+
 export type Actor = "customer" | "merchant" | "courier" | "admin" | "system";
 
 export const TERMINAL_STATUSES: ReadonlySet<OrderStatus> = new Set(["DELIVERED", "REJECTED", "CANCELLED", "EXPIRED"]);
@@ -23,7 +26,8 @@ const TRANSITIONS: Record<OrderStatus, Partial<Record<OrderStatus, readonly Acto
   ACCEPTED: { PREPARING: ["merchant"], CANCELLED: ["admin"] },
   PREPARING: { READY: ["merchant"], CANCELLED: ["admin"] },
   READY: { PICKED_UP: ["courier", "merchant"], CANCELLED: ["admin"] },
-  PICKED_UP: { DELIVERED: ["courier", "admin"], CANCELLED: ["admin"] },
+  // Sem app do entregador (D-014), a própria loja confirma a entrega.
+  PICKED_UP: { DELIVERED: ["courier", "merchant", "admin"], CANCELLED: ["admin"] },
   DELIVERED: {},
   REJECTED: {},
   CANCELLED: {},
