@@ -863,6 +863,34 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)("catálogo e pedidos", () => {
     expect((await own()).status).toBe("sent");
   });
 
+  it("prêmio de fidelidade vale na marmita agendada, uma vez só, e não entra no pedido de empresa", async () => {
+    const shop = await lunchStore();
+    const ana = await customerWithAddress();
+    await withHistory(shop, ana.id);
+    await conn.sql`insert into loyalty_rewards (store_id, customer_id, value, earned_order_id)
+      select store_id, customer_id, 500, id from orders where customer_id = ${ana.id}`;
+    const scheduledFor = await shop.slot();
+    const items = one(shop.meal, shop.preto, shop.frango);
+    const pay = { addressId: ana.addressId, phone: "98988887777", changeFor: null, useReward: true };
+
+    const { token } = (await ana.call("POST", "/groups", { storeId: shop.store.id, title: "CITmax", scheduledFor })).body.group;
+    await as("")("POST", `/groups/${token}/entries`, { name: "Léo", ...items[0] });
+    const sent = (await ana.call("POST", `/groups/${token}/send`, { ...pay, expectedTotal: 2500 })).body.order.id;
+    expect((await ana.call("GET", `/orders/${sent}`)).body.order).toMatchObject({ discount: 0, total: 2500 });
+
+    const quote = { storeId: shop.store.id, items, scheduledFor, ...pay };
+    expect((await ana.call("POST", "/orders/quote", quote)).body).toMatchObject({ subtotal: 1800, discount: 500, total: 2000, scheduledFor });
+    const place = () => ana.call("POST", "/orders", { ...quote, expectedTotal: 2000, idempotencyKey: randomUUID() });
+    const both = await Promise.all([place(), place()]);
+    expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+    const { id } = both.find((r) => r.status === 201)!.body.order;
+    expect((await ana.call("GET", `/orders/${id}`)).body.order).toMatchObject({ discount: 500, total: 2000, scheduledFor });
+    expect((await ana.call("POST", "/orders/quote", quote)).body).toMatchObject({ discount: 0, total: 2500, reward: null });
+    // Cancelar devolve o prêmio e a porção.
+    await ana.call("POST", `/orders/${id}/cancel`);
+    expect((await ana.call("POST", "/orders/quote", quote)).body).toMatchObject({ discount: 500, total: 2000 });
+  });
+
   it("avisa a loja e o cliente em tempo real, e só eles", async () => {
     const { Emitter } = await import("@socket.io/redis-emitter");
     const shop = await openStore();

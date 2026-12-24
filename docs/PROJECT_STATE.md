@@ -28,6 +28,9 @@ Pedir de novo, cartão fidelidade e cardápio do dia no WhatsApp prontos e testa
 ## Fotos, divulgação e resumo do dia (24/12/2026)
 Prontos e testados sobre o PR 8, sem publicar (D-060 a D-062; migração `0007_fotos`, só cria a tabela `photos`). Falta a revisão do Codex. **Antes de imprimir QR codes, definir o domínio próprio.**
 
+## Junção das 10 ideias (24/12/2026)
+PRs 9, 10 e 11 juntos, para uma revisão só do Codex. Migrações 0005, 0006 e 0007 em ordem, conferidas também sobre um banco que já tinha a 0005. 120 testes automatizados passando. O prêmio de fidelidade vale no pedido agendado, mas não no de empresa. Limite conhecido: “Pedir de novo” usa o cardápio de hoje; com a loja fechada, a marmita aparece como indisponível e o cliente agenda pela página da loja.
+
 ## Pendências
 - Segurança: confirmar telefone por código e recuperar senha (dependem de serviço de SMS/WhatsApp e de e-mail).
 - Receber os SVGs do logo.

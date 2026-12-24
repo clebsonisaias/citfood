@@ -50,7 +50,7 @@ export function DaySummaryView() {
         </ErrorNote>
       ) : null}
       {s ? <Numbers s={s} isToday={isToday} /> : !error && <Skeleton />}
-      <p className="text-xs text-muted">O dia vai das 4h às 4h do dia seguinte. Cada pedido conta no dia em que foi feito. O total inclui a taxa de entrega e não desconta a comissão da CITmax.</p>
+      <p className="text-xs text-muted">O dia vai das 4h às 4h do dia seguinte. Cada pedido conta no dia em que foi feito, e o agendado, no dia da entrega. O total inclui a taxa de entrega e não desconta a comissão da CITmax.</p>
     </div>
   );
 }
