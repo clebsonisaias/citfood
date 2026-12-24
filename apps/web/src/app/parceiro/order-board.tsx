@@ -1,13 +1,13 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { TERMINAL_STATUSES, formatAddress, formatBRL, formatMoment, orderLateness, storeTimeZone, type LateReason, type Lateness, type OrderStatus } from "@citfood/shared";
+import { TERMINAL_STATUSES, formatAddress, formatBRL, formatMoment, formatSlotTime, kitchenStart, orderLateness, storeTimeZone, type LateReason, type Lateness, type OrderStatus } from "@citfood/shared";
 import { IconBell } from "@/components/icons";
 import { OrderItems, OrderTotals } from "@/components/order-summary";
 import { Button, Dialog, ErrorNote, Field, Skeleton, buttonClass } from "@/components/ui";
 import { useAlarm, useWakeLock } from "@/lib/alarm";
 import { ApiError, api, type Board, type BoardOrder, type OrderView } from "@/lib/api";
 import { useAction, useLive } from "@/lib/hooks";
-import { FAILED, STATUS_LABEL, formatKm, formatPhone, formatTime } from "@/lib/order-text";
+import { FAILED, STATUS_LABEL, deliveryText, formatDateTime, formatKm, formatPhone, formatTime } from "@/lib/order-text";
 import { printSettings, usePrinter } from "@/lib/printing";
 import { BoardSettings } from "./board-settings";
 import { Receipt } from "./receipt";
@@ -33,12 +33,16 @@ const LATE_TEXT: Record<LateReason, string> = {
   route: "Demorando na entrega",
 };
 
-function openingText(b: Board, now: Date) {
-  if (!b.autoHours) return b.isOpen ? "Deixe esta tela aberta para ouvir os pedidos." : "Os clientes veem o cardápio, mas não conseguem pedir.";
+function openingText(b: Board, now: Date, schedules: boolean) {
+  if (!b.autoHours) return b.isOpen ? "Deixe esta tela aberta para ouvir os pedidos." : schedules ? "Os clientes só conseguem deixar marmita agendada." : "Os clientes veem o cardápio, mas não conseguem pedir.";
   const when = b.changesAt && formatMoment(new Date(b.changesAt), now, storeTimeZone(b.state));
   if (b.isOpen) return `${b.manual ? "Aberta fora do horário. " : ""}${when ? `Fecha ${when}. ` : ""}Deixe esta tela aberta para ouvir os pedidos.`;
   return `${b.manual ? "Fechada antes do horário. " : ""}${when ? `Abre sozinha ${when}.` : "Abra pelo botão."}`;
 }
+
+/** Pedido agendado já aceito que ainda não precisa entrar na cozinha. */
+const isWaiting = (o: BoardOrder, now: Date) =>
+  o.status === "ACCEPTED" && !!o.scheduledFor && now < kitchenStart(new Date(o.scheduledFor), o.etaMinutes);
 
 /** Hora do servidor, atualizada a cada 5 segundos: o relógio do aparelho pode estar errado. */
 function useServerNow(serverNow: string | undefined) {
@@ -51,7 +55,7 @@ function useServerNow(serverNow: string | undefined) {
   return useMemo(() => new Date(tick + skew), [tick, skew]);
 }
 
-export function OrderBoard({ canOpen, storeName }: { canOpen: boolean; storeName: string }) {
+export function OrderBoard({ canOpen, storeName, schedules }: { canOpen: boolean; storeName: string; schedules: boolean }) {
   const { data, error, reload } = useLive<Board>("/merchant/orders", 10_000);
   const toggle = useAction();
   const [rejecting, setRejecting] = useState<OrderView | null>(null);
@@ -67,7 +71,7 @@ export function OrderBoard({ canOpen, storeName }: { canOpen: boolean; storeName
   const late = new Map<string, Lateness>();
   for (const o of data?.orders ?? []) {
     const l = orderLateness(
-      { status: o.status, etaMinutes: o.etaMinutes, acceptedAt: o.acceptedAt ? new Date(o.acceptedAt) : null, stageSince: new Date(o.stageSince) },
+      { status: o.status, etaMinutes: o.etaMinutes, acceptedAt: o.acceptedAt ? new Date(o.acceptedAt) : null, stageSince: new Date(o.stageSince), scheduledFor: o.scheduledFor ? new Date(o.scheduledFor) : null },
       data!.lateLimits,
       now,
     );
@@ -97,6 +101,7 @@ export function OrderBoard({ canOpen, storeName }: { canOpen: boolean; storeName
 
   if (!data) return error ? <ErrorNote error={error} /> : <Skeleton />;
   const { isOpen, orders } = data;
+  const waiting = orders.filter((o) => isWaiting(o, now)).sort((a, b) => a.scheduledFor!.localeCompare(b.scheduledFor!));
   const finished = orders.filter((o) => TERMINAL_STATUSES.has(o.status)).reverse();
 
   return (
@@ -104,7 +109,7 @@ export function OrderBoard({ canOpen, storeName }: { canOpen: boolean; storeName
       <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-white p-4" aria-label="Situação da loja">
         <p className="mr-auto" role="status">
           <span className={`font-semibold ${isOpen ? "text-teal-deep" : ""}`}>{isOpen ? "Loja aberta" : "Loja fechada"}</span>
-          <span className="block text-sm text-muted">{openingText(data, now)}</span>
+          <span className="block text-sm text-muted">{openingText(data, now, schedules)}</span>
         </p>
         <Button variant="quiet" onClick={() => void alarm.enable(true)}>
           <IconBell className="h-5 w-5" />
@@ -144,7 +149,7 @@ export function OrderBoard({ canOpen, storeName }: { canOpen: boolean; storeName
 
       <div className="grid items-start gap-5 lg:grid-cols-3">
         {COLUMNS.map((c) => {
-          const list = orders.filter((o) => c.statuses.includes(o.status));
+          const list = orders.filter((o) => c.statuses.includes(o.status) && !isWaiting(o, now));
           return (
             <section key={c.title} aria-label={c.title} className="flex min-w-0 flex-col gap-3">
               <h3 className="font-semibold">
@@ -158,6 +163,20 @@ export function OrderBoard({ canOpen, storeName }: { canOpen: boolean; storeName
           );
         })}
       </div>
+
+      {waiting.length > 0 && (
+        <details className="rounded-2xl border border-line bg-white p-4">
+          <summary className="min-h-8 cursor-pointer font-semibold">
+            Agendados ({waiting.length}) <span className="font-normal text-muted">· o próximo é {deliveryText(waiting[0]!)}</span>
+          </summary>
+          <p className="mt-1 text-sm text-muted">Eles entram sozinhos em “Na cozinha” perto da hora. O total a preparar está na aba Encomendas.</p>
+          <div className="mt-3 grid items-start gap-4 lg:grid-cols-3">
+            {waiting.map((o) => (
+              <OrderCard key={o.id} order={o} now={now} onPrint={() => printer.print(o)} reload={reload} onReject={() => setRejecting(o)} />
+            ))}
+          </div>
+        </details>
+      )}
 
       {finished.length > 0 && (
         <details className="rounded-2xl border border-line bg-white p-4">
@@ -185,6 +204,7 @@ export function OrderBoard({ canOpen, storeName }: { canOpen: boolean; storeName
 /** Minutos que faltam para a recusa automática. */
 function Countdown({ until, now }: { until: string; now: Date }) {
   const min = Math.ceil((new Date(until).getTime() - now.getTime()) / 60_000);
+  if (min > 60) return <p className="text-sm font-semibold">Responda até {formatDateTime(until)}.</p>;
   return (
     <p className="text-sm font-semibold text-red-700">
       {min > 0 ? `Responda em até ${min} min ou o pedido será recusado.` : "Prazo encerrado: o pedido será recusado."}
@@ -212,6 +232,14 @@ function OrderCard({ order: o, now, late, reload, onReject, onPrint }: CardProps
           {o.status === "PLACED" ? "Novo" : STATUS_LABEL[o.status]} · {formatTime(o.createdAt)}
         </span>
       </header>
+      {o.scheduledFor && (
+        <p className="rounded-xl bg-teal/10 px-3 py-2 text-sm text-teal-deep">
+          <span className="block font-semibold">Entregar das {formatSlotTime(new Date(o.scheduledFor), storeTimeZone(o.address.state))}</span>
+          {deliveryText(o).split(", ").slice(0, 2).join(", ")}
+          {o.planId && " · plano semanal"}
+        </p>
+      )}
+      {o.groupName && <p className="font-semibold">Pedido de empresa: {o.groupName}</p>}
       {o.status === "PLACED" && <Countdown until={o.respondBy} now={now} />}
       {late && (
         <p className="text-sm font-semibold text-red-700">

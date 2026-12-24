@@ -60,7 +60,7 @@ Dinheiro sempre em **centavos (int)**. Datas em UTC (`timestamptz`), exibidas em
 - **addresses** (user, rótulo, logradouro, número, complemento, bairro, cidade, CEP, `geom` point)
 - **stores** (nome, slug, CNPJ, categoria, logo, capa, `geom`, raio_max_km, pedido_min, tempo_preparo, status: pending|active|blocked, aberta, pausada_ate, **commission_bps**, gateway_account_id)
 - **store_hours** (store, dia_semana, abre, fecha) · **delivery_fee_rules** (store, até_km, taxa_base, por_km)
-- **menu_categories** · **products** (store, categoria, nome, descrição, preço, disponível, `option_groups` jsonb: nome, min, max, opções com preço; D-013) · foto: depois
+- **menu_categories** · **products** (store, categoria, nome, descrição, preço, disponível, `option_groups` jsonb: nome, min, max, opções com preço; D-013) · **photos** (store, product?, large, thumb; D-060)
 - **orders** (código curto, customer, store, address snapshot + `geom`, status, subtotal, desconto, taxa_entrega, taxa_serviço, total, **commission_bps snapshot**, forma_pagamento, troco_para, distância_m, previsto_em, timestamps por etapa)
 - **order_items** (snapshot de nome/preço, qtd, observação) com `options` jsonb (snapshot)
 - **order_events** (pedido, de→para, ator, motivo, criado_em) — linha do tempo/auditoria
@@ -70,6 +70,8 @@ Dinheiro sempre em **centavos (int)**. Datas em UTC (`timestamptz`), exibidas em
 - **coupons** (código, escopo: plataforma|loja, tipo %, fixo, frete grátis, mínimo, teto, validade, limite por usuário) · **coupon_redemptions**
 - **ledger_entries** (conta: store|courier|platform, pedido?, tipo: sale|commission|delivery_fee|refund|cash_collected|payout|adjust, valor ±, criado_em)
 - **payouts** (conta, período, valor, status) · **reviews** (pedido, nota loja, nota entregador, comentário)
+- **loyalty_cards** (loja, cliente, pedidos contados) · **loyalty_rewards** (valor, pedido que gerou, pedido que usou; D-051)
+- **menu_alerts** (aceite do cardápio no WhatsApp por loja, com data de entrada e saída) · **menu_alert_sends** (um envio por pessoa, loja e dia; D-053)
 - **push_subscriptions** · **outbox** (tópico, payload, publicado_em) · **audit_log** (ações de admin)
 
 ### Máquina de estados do pedido

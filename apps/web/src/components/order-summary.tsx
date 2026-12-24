@@ -7,6 +7,7 @@ export function OrderItems({ order }: { order: OrderView }) {
       {order.items.map((i, n) => (
         <li key={n} className="flex justify-between gap-3">
           <span className="min-w-0">
+            {i.person && <span className="block font-semibold text-teal-deep">{i.person}</span>}
             <span className="font-semibold">
               {i.quantity}× {i.name}
             </span>
@@ -26,6 +27,12 @@ export function OrderTotals({ order }: { order: OrderView }) {
       <dl className="grid grid-cols-[1fr_auto] gap-y-1">
         <dt>Entrega</dt>
         <dd className="text-right tabular-nums">{formatBRL(order.deliveryFee)}</dd>
+        {order.discount > 0 && (
+          <>
+            <dt>Prêmio fidelidade</dt>
+            <dd className="text-right tabular-nums">− {formatBRL(order.discount)}</dd>
+          </>
+        )}
         <dt className="font-semibold">Total em dinheiro</dt>
         <dd className="text-right font-semibold tabular-nums">{formatBRL(order.total)}</dd>
       </dl>

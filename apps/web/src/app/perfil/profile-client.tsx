@@ -45,6 +45,9 @@ export function ProfileClient() {
             <Button variant="secondary" onClick={() => setPassword(true)}>
               Trocar senha
             </Button>
+            <Link href="/fidelidade" className={buttonClass("secondary")}>
+              Ver fidelidade e avisos
+            </Link>
             <Link href="/parceiro" className={buttonClass("secondary")}>
               {user.roles.includes("merchant") ? "Abrir painel do restaurante" : "Cadastrar meu restaurante"}
             </Link>

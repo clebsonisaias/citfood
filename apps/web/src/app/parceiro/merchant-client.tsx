@@ -3,12 +3,18 @@ import { useCallback, useEffect, useState } from "react";
 import { Panel, Tabs } from "@/components/panel";
 import { Button, ErrorNote, Skeleton } from "@/components/ui";
 import { api, type DailyMenu, type MerchantCategory, type OwnStore } from "@/lib/api";
+import { AgendaView } from "./agenda";
 import { DailyMenuEditor } from "./daily-menu";
+import { CustomersTab } from "./customers-tab";
+import { DaySummaryView } from "./day-summary";
 import { HoursForm } from "./hours-form";
 import { MenuEditor } from "./menu-editor";
 import { NeighborhoodsForm } from "./neighborhoods-form";
 import { OrderBoard } from "./order-board";
+import { SchedulingForm } from "./scheduling-form";
+import { ShareStore } from "./share-store";
 import { StoreForm } from "./store-form";
+import { StorePhoto } from "./store-photo";
 
 interface Data {
   store: OwnStore | null;
@@ -27,7 +33,7 @@ export function MerchantClient() {
 function Dashboard({ isMerchant }: { isMerchant: boolean }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [tab, setTab] = useState<"orders" | "menu" | "daily" | "hours" | "store" | null>(null);
+  const [tab, setTab] = useState<"orders" | "agenda" | "summary" | "menu" | "daily" | "hours" | "customers" | "store" | "share" | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -84,24 +90,37 @@ function Dashboard({ isMerchant }: { isMerchant: boolean }) {
         value={current}
         onChange={setTab}
         tabs={[
-          ...(hasBoard ? [{ id: "orders" as const, label: "Pedidos" }] : []),
+          ...(hasBoard ? [{ id: "orders" as const, label: "Pedidos" }, { id: "agenda" as const, label: "Encomendas" }] : []),
+          ...(isMerchant ? [{ id: "summary" as const, label: "Resumo do dia" }] : []),
           { id: "menu", label: "Cardápio" },
           { id: "daily", label: "Marmita do dia" },
           { id: "hours", label: "Horários" },
+          { id: "customers", label: "Fidelidade e WhatsApp" },
           { id: "store", label: "Dados e entrega" },
+          { id: "share", label: "Divulgar" },
         ]}
       />
       {/* O quadro continua montado nas outras abas para o alerta de pedido novo não parar. */}
       {hasBoard && (
         <div hidden={current !== "orders"}>
-          <OrderBoard canOpen={active} storeName={store.name} />
+          <OrderBoard canOpen={active} storeName={store.name} schedules={!!store.scheduling} />
         </div>
       )}
+      {current === "agenda" && (
+        <div className="flex flex-col gap-8">
+          <AgendaView />
+          <SchedulingForm store={store} onSaved={load} />
+        </div>
+      )}
+      {current === "summary" && <DaySummaryView />}
+      {current === "share" && <ShareStore store={store} />}
       {current === "menu" && <MenuEditor menu={menu} mealGroups={daily.groups} reload={load} />}
       {current === "daily" && <DailyMenuEditor daily={daily} menu={menu} reload={load} />}
       {current === "hours" && <HoursForm store={store} onSaved={load} />}
+      {current === "customers" && <CustomersTab store={store} />}
       {current === "store" && (
         <div className="flex max-w-xl flex-col gap-8">
+          <StorePhoto store={store} reload={load} />
           <StoreForm store={store} onSaved={load} />
           <NeighborhoodsForm store={store} onSaved={load} />
         </div>

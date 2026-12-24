@@ -1,4 +1,5 @@
-import type { OrderStatus } from "@citfood/shared";
+import { formatSlot, storeTimeZone, type OrderStatus } from "@citfood/shared";
+import type { OrderView } from "./api";
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
   PENDING_PAYMENT: "Aguardando pagamento",
@@ -25,6 +26,10 @@ const dateTime = new Intl.DateTimeFormat("pt-BR", {
 });
 export const formatTime = (iso: string) => time.format(new Date(iso));
 export const formatDateTime = (iso: string) => dateTime.format(new Date(iso));
+
+/** Janela de entrega de um pedido agendado: "sexta-feira, 25/12, 11:30 às 12:00". */
+export const deliveryText = (o: Pick<OrderView, "scheduledFor" | "address">) =>
+  o.scheduledFor ? formatSlot(new Date(o.scheduledFor), storeTimeZone(o.address.state)) : "";
 
 /** "98991234567" → "(98) 99123-4567". Outros formatos ficam como estão. */
 export const formatPhone = (p: string) => p.replace(/^(\d{2})(\d{4,5})(\d{4})$/, "($1) $2-$3");

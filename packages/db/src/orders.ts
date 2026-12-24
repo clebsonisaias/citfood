@@ -1,19 +1,22 @@
 import { and, countDistinct, eq, gt, gte, lte } from "drizzle-orm";
-import { assertTransition, manualOpen, type Actor, type OrderStatus } from "@citfood/shared";
+import { assertTransition, customerCanCancel, manualOpen, type Actor, type OrderStatus } from "@citfood/shared";
 import type { Database } from "./client.js";
+import { returnReward, stampCard } from "./loyalty.js";
 import { ORDER_TOPIC, type OrderEventPayload } from "./outbox.js";
 import { orderEvents, orders, outbox, stores } from "./schema.js";
 
 export type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 export type Order = typeof orders.$inferSelect;
 
-/** Grava a linha do tempo e o evento para o tempo real, na mesma transação da mudança. */
+/** Grava a linha do tempo, o cartão fidelidade e o evento para o tempo real, na mesma transação da mudança. */
 export async function recordOrderEvent(
   tx: Tx,
   order: Pick<Order, "id" | "storeId" | "customerId">,
   e: { from: OrderStatus | null; to: OrderStatus; actor: Actor; actorUserId?: string | null; reason?: string | null },
 ) {
+  if (e.to === "DELIVERED") await stampCard(tx, order);
   await tx.insert(orderEvents).values({ orderId: order.id, ...e });
+  if (e.to === "REJECTED" || e.to === "CANCELLED" || e.to === "EXPIRED") await returnReward(tx, order.id);
   const payload: OrderEventPayload = { orderId: order.id, storeId: order.storeId, customerId: order.customerId, status: e.to };
   await tx.insert(outbox).values({ topic: ORDER_TOPIC, payload: JSON.stringify(payload) });
 }
@@ -38,7 +41,8 @@ export async function transitionOrder(
     if (!order) return null;
     if (input.scope?.storeId && order.storeId !== input.scope.storeId) return null;
     if (input.scope?.customerId && order.customerId !== input.scope.customerId) return null;
-    assertTransition(order.status, input.to, input.actor);
+    if (!(input.to === "CANCELLED" && input.actor === "customer" && customerCanCancel(order, new Date())))
+      assertTransition(order.status, input.to, input.actor);
     const [updated] = await tx
       .update(orders)
       .set({

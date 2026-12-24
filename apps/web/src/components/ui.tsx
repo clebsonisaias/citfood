@@ -126,7 +126,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   );
 }
 
-export function Stepper({ value, onChange, min = 1, label }: { value: number; onChange: (n: number) => void; min?: number; label: string }) {
+export function Stepper({ value, onChange, min = 1, max = 50, label }: { value: number; onChange: (n: number) => void; min?: number; max?: number; label: string }) {
   const btn = "grid h-11 w-11 place-items-center rounded-xl text-teal-deep hover:bg-teal/5 disabled:opacity-40";
   return (
     <div role="group" aria-label={`Quantidade de ${label}`} className="inline-flex items-center rounded-xl border border-line bg-white">
@@ -136,7 +136,7 @@ export function Stepper({ value, onChange, min = 1, label }: { value: number; on
       <span aria-live="polite" className="min-w-6 text-center font-semibold tabular-nums">
         {value}
       </span>
-      <button type="button" className={btn} aria-label="Aumentar" disabled={value >= 50} onClick={() => onChange(value + 1)}>
+      <button type="button" className={btn} aria-label="Aumentar" disabled={value >= max} onClick={() => onChange(value + 1)}>
         <IconPlus className="h-4 w-4" />
       </button>
     </div>

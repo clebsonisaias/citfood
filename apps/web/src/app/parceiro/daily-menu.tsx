@@ -14,6 +14,8 @@ export function DailyMenuEditor({ daily, menu, reload }: { daily: DailyMenu; men
   const [day, setDay] = useState(days[0]!.day);
   /** Marcações ainda não publicadas, por dia: trocar de dia não perde o que foi feito. */
   const [drafts, setDrafts] = useState<Record<string, string[]>>({});
+  /** Porções digitadas e ainda não publicadas, por dia. Texto vazio = sem limite. */
+  const [portionDrafts, setPortionDrafts] = useState<Record<string, Record<string, string>>>({});
   const [editing, setEditing] = useState<{ kind: "group"; group?: MealGroup } | { kind: "delete"; group: MealGroup } | null>(null);
   const { busy, error, run } = useAction();
 
@@ -23,7 +25,10 @@ export function DailyMenuEditor({ daily, menu, reload }: { daily: DailyMenu; men
   const known = new Set(groups.flatMap((g) => g.options.map((o) => o.id)));
   const saved = current.itemIds.filter((id) => known.has(id));
   const selected = new Set((drafts[current.day] ?? saved).filter((id) => known.has(id)));
-  const dirty = selected.size !== saved.length || saved.some((id) => !selected.has(id));
+  const portionText = (id: string) => portionDrafts[current.day]?.[id] ?? current.portions[id]?.toString() ?? "";
+  const setPortions = (p: Record<string, string>) => setPortionDrafts((d) => ({ ...d, [current.day]: { ...d[current.day], ...p } }));
+  const portionsChanged = [...selected].some((id) => portionText(id) !== (current.portions[id]?.toString() ?? ""));
+  const dirty = selected.size !== saved.length || saved.some((id) => !selected.has(id)) || portionsChanged;
   const label = index === 0 ? "hoje" : index === 1 ? "amanhã" : dayText(current.day);
 
   const setSelected = (ids: Iterable<string>) => setDrafts((d) => ({ ...d, [current.day]: [...ids] }));
@@ -44,8 +49,11 @@ export function DailyMenuEditor({ daily, menu, reload }: { daily: DailyMenu; men
   };
   const publish = () =>
     void run(async () => {
-      await api(`/merchant/daily-menu/${current.day}`, { method: "PUT", body: { itemIds: [...selected] } });
+      const limited = [...selected].filter((id) => portionText(id) !== "");
+      const portions = Object.fromEntries(limited.map((id) => [id, Number(portionText(id))]));
+      await api(`/merchant/daily-menu/${current.day}`, { method: "PUT", body: { itemIds: [...selected], portions } });
       await reload();
+      setPortionDrafts(({ [current.day]: _typed, ...rest }) => rest);
       setDrafts(({ [current.day]: _saved, ...rest }) => rest);
     });
 
@@ -77,12 +85,21 @@ export function DailyMenuEditor({ daily, menu, reload }: { daily: DailyMenu; men
         {dirty
           ? "Você tem mudanças ainda não publicadas."
           : saved.length > 0
-            ? `Publicado com ${saved.length} ${saved.length === 1 ? "item" : "itens"}. Se algo acabar, desmarque e publique de novo.`
+            ? `Publicado com ${saved.length} ${saved.length === 1 ? "item" : "itens"}.`
             : "Ainda sem cardápio: as marmitas aparecem como indisponíveis neste dia."}
+      </p>
+      <p className="text-sm text-muted">
+        Em Porções, informe quantas você tem no dia, contando as já vendidas. Quando esgota, a comida some para o cliente. Deixe vazio se não tiver limite.
       </p>
       <div className="flex flex-wrap gap-2">
         {last && (
-          <Button variant="secondary" onClick={() => setSelected(last.itemIds)}>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setSelected(last.itemIds);
+              setPortions(Object.fromEntries(last.itemIds.map((id) => [id, last.portions[id]?.toString() ?? ""])));
+            }}
+          >
             Repetir cardápio de {dayText(last.day)}
           </Button>
         )}
@@ -104,13 +121,38 @@ export function DailyMenuEditor({ daily, menu, reload }: { daily: DailyMenu; men
             </Button>
           </div>
           <div className="grid gap-x-4 sm:grid-cols-2">
-            {g.options.map((o) => (
-              <label key={o.id} className="flex min-h-11 items-center gap-3 rounded-xl px-2 hover:bg-surface">
-                <input type="checkbox" checked={selected.has(o.id)} onChange={() => toggle(o.id)} className="h-5 w-5 flex-none accent-teal" />
-                <span className="min-w-0 flex-1">{o.name}</span>
-                {o.price > 0 && <span className="text-sm text-muted">+ {formatBRL(o.price)}</span>}
-              </label>
-            ))}
+            {g.options.map((o) => {
+              const sold = current.sold[o.id] ?? 0;
+              const total = portionText(o.id);
+              return (
+                <div key={o.id} className="flex items-center gap-2 rounded-xl px-2 hover:bg-surface">
+                  <label className="flex min-h-12 min-w-0 flex-1 items-center gap-3">
+                    <input type="checkbox" checked={selected.has(o.id)} onChange={() => toggle(o.id)} className="h-5 w-5 flex-none accent-teal" />
+                    <span className="min-w-0">
+                      {o.name}
+                      {o.price > 0 && <span className="text-sm text-muted"> + {formatBRL(o.price)}</span>}
+                      {sold > 0 && (
+                        <span className="block text-xs text-muted">
+                          {sold} {sold === 1 ? "vendida" : "vendidas"}
+                          {selected.has(o.id) && total !== "" && (Number(total) > sold ? `, ${Number(total) === sold + 1 ? "resta" : "restam"} ${Number(total) - sold}` : ", esgotou")}
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                  {selected.has(o.id) && (
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      aria-label={`Porções de ${o.name}`}
+                      placeholder="Porções"
+                      value={total}
+                      onChange={(e) => setPortions({ [o.id]: e.target.value.replace(/\D/g, "").slice(0, 4) })}
+                      className="h-11 w-24 flex-none rounded-xl border border-line bg-white px-3 text-base outline-none focus:border-teal"
+                    />
+                  )}
+                </div>
+              );
+            })}
           </div>
         </fieldset>
       ))}
