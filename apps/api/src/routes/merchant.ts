@@ -1,11 +1,17 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { and, asc, eq, gt, notInArray, or } from "drizzle-orm";
-import { menuCategories, orders, products, stores, transitionOrder, type Database } from "@citfood/db";
+import { and, asc, eq, gt, inArray, notInArray, or } from "drizzle-orm";
+import { menuCategories, orderEvents, orders, products, stores, transitionOrder, type Database } from "@citfood/db";
 import {
+  DEFAULT_LATE_LIMITS,
   categoryInputSchema,
+  lateLimitsSchema,
+  manualOpen,
+  neighborhoodFeesSchema,
+  openStatus,
   productInputSchema,
   slugify,
+  storeHoursSchema,
   storeInputSchema,
   transitionSchema,
   type OptionGroup,
@@ -21,7 +27,10 @@ import { FINISHED, orderView, withItems } from "./orders.js";
 const MAX_CATEGORIES = 40;
 const MAX_PRODUCTS = 400;
 
-const ownStoreView = ({ ownerId: _o, lastOrderNumber: _n, lat: _la, lng: _ln, ...s }: StoreRow) => s;
+const ownStoreView = ({ ownerId: _o, lastOrderNumber: _n, lat: _la, lng: _ln, ...s }: StoreRow) => ({
+  ...s,
+  isOpen: s.status === "active" && openStatus(s).open,
+});
 
 /** Mantém o id de grupos e opções que já existiam no item, para não invalidar sacolas abertas. */
 function assignOptionIds(input: ProductInput["optionGroups"], current: OptionGroup[]): OptionGroup[] {
@@ -95,19 +104,50 @@ export async function merchantRoutes(app: FastifyInstance, opts: { db: Database;
     return { store: ownStoreView(updated!) };
   });
 
+  /** Condições para receber pedidos, pelo botão ou pelos horários. */
+  async function assertCanOpen(store: StoreRow) {
+    if (store.status !== "active") throw new HttpError(409, "STORE_NOT_ACTIVE");
+    if (!(await db.$count(products, and(eq(products.storeId, store.id), eq(products.available, true)))))
+      throw new HttpError(409, "EMPTY_MENU");
+  }
+
+  /** Horários de funcionamento; `null` ou lista vazia volta para o botão. */
+  app.put("/merchant/store/hours", merchant, async (req) => {
+    const { hours } = parse(storeHoursSchema, req.body);
+    const store = await ownStore(req);
+    if (hours) await assertCanOpen(store);
+    const [updated] = await db
+      .update(stores)
+      // Desligar os horários não muda a situação da loja neste momento; ligar faz valer o horário já.
+      .set({ hours, isOpen: openStatus(store).open, manualUntil: null, updatedAt: new Date() })
+      .where(eq(stores.id, store.id))
+      .returning();
+    return { store: ownStoreView(updated!) };
+  });
+
+  app.put("/merchant/store/neighborhoods", owner, async (req) => {
+    const { fees } = parse(neighborhoodFeesSchema, req.body);
+    const store = await ownStore(req);
+    await db.update(stores).set({ neighborhoodFees: fees, updatedAt: new Date() }).where(eq(stores.id, store.id));
+    return { fees };
+  });
+
+  app.put("/merchant/store/late-limits", owner, async (req) => {
+    const lateLimits = parse(lateLimitsSchema, req.body);
+    const store = await ownStore(req);
+    await db.update(stores).set({ lateLimits, updatedAt: new Date() }).where(eq(stores.id, store.id));
+    return { lateLimits };
+  });
+
   app.post<{ Body: { open?: unknown } }>("/merchant/store/open", merchant, async (req) => {
     const open = req.body?.open;
     if (typeof open !== "boolean") throw new HttpError(400, "VALIDATION");
     const store = await ownStore(req);
-    if (open) {
-      if (store.status !== "active") throw new HttpError(409, "STORE_NOT_ACTIVE");
-      if (!(await db.$count(products, and(eq(products.storeId, store.id), eq(products.available, true)))))
-        throw new HttpError(409, "EMPTY_MENU");
-    }
+    if (open) await assertCanOpen(store);
     // A condição no status evita reabrir uma loja que o admin bloqueou neste instante.
     const [updated] = await db
       .update(stores)
-      .set({ isOpen: open, updatedAt: new Date() })
+      .set({ ...manualOpen(store, open), updatedAt: new Date() })
       .where(and(eq(stores.id, store.id), open ? eq(stores.status, "active") : undefined))
       .returning({ isOpen: stores.isOpen });
     if (!updated) throw new HttpError(409, "STORE_NOT_ACTIVE");
@@ -213,7 +253,33 @@ export async function merchantRoutes(app: FastifyInstance, opts: { db: Database;
       .from(orders)
       .where(and(eq(orders.storeId, store.id), or(notInArray(orders.status, FINISHED), gt(orders.updatedAt, since))))
       .orderBy(asc(orders.createdAt));
-    return { isOpen: store.isOpen, orders: await withItems(db, rows.map(orderView)) };
+    const events = rows.length
+      ? await db
+          .select({ orderId: orderEvents.orderId, to: orderEvents.to, createdAt: orderEvents.createdAt })
+          .from(orderEvents)
+          .where(inArray(orderEvents.orderId, rows.map((o) => o.id)))
+          .orderBy(asc(orderEvents.createdAt))
+      : [];
+    const list = rows.map((o) => {
+      const own = events.filter((e) => e.orderId === o.id);
+      return {
+        ...orderView(o),
+        acceptedAt: own.find((e) => e.to === "ACCEPTED")?.createdAt ?? null,
+        stageSince: own.at(-1)?.createdAt ?? o.createdAt,
+      };
+    });
+    const { open, manual, changesAt } = openStatus(store);
+    return {
+      isOpen: store.status === "active" && open,
+      manual,
+      changesAt,
+      autoHours: !!store.hours,
+      state: store.state,
+      lateLimits: store.lateLimits ?? DEFAULT_LATE_LIMITS,
+      /** Relógio do servidor: o do aparelho da loja pode estar errado. */
+      now: new Date(),
+      orders: await withItems(db, list),
+    };
   });
 
   app.post<{ Params: { id: string } }>("/merchant/orders/:id/status", merchant, async (req) => {

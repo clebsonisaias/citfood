@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { formatBRL } from "@citfood/shared";
+import { formatBRL, formatMoment, storeTimeZone } from "@citfood/shared";
 import { AddressDialog } from "@/components/address";
 import { IconBowl, IconBox, IconBurger, IconCake, IconChevronDown, IconPin, IconPizza, IconSearch, IconSushi } from "@/components/icons";
 import { Logo } from "@/components/logo";
@@ -36,6 +36,7 @@ function StoreCard({ store: s }: { store: PublicStore }) {
       <span className="text-sm text-muted">
         {s.category} · {s.neighborhood}
       </span>
+      {!s.isOpen && s.opensAt && <span className="text-sm font-medium">Abre {formatMoment(new Date(s.opensAt), new Date(), storeTimeZone(s.state))}</span>}
       <span className="text-sm text-muted">
         {far
           ? "Não entrega no seu endereço"

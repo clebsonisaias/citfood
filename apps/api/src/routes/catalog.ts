@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { addresses, menuCategories, products, stores, type Database } from "@citfood/db";
-import { addressInputSchema, type LatLng } from "@citfood/shared";
+import { addressInputSchema, openStatus } from "@citfood/shared";
 import type { Geocoder } from "../services/geocoder.js";
 import { GeocoderUnavailableError } from "../services/geocoder.js";
 import { HttpError, parse, parseId, resolveCoords } from "../services/http.js";
@@ -12,20 +12,27 @@ const MAX_ADDRESSES = 10;
 const publicAddress = ({ userId: _u, lat: _la, lng: _ln, createdAt: _c, ...a }: AddressRow) => a;
 
 /** Dados da loja que qualquer pessoa pode ver (sem documento, dono, comissão ou coordenadas). */
-const publicStore = (s: StoreRow, to: LatLng | null) => ({
-  id: s.id,
-  slug: s.slug,
-  name: s.name,
-  description: s.description,
-  category: s.category,
-  neighborhood: s.neighborhood,
-  city: s.city,
-  isOpen: s.isOpen,
-  minOrder: s.minOrder,
-  etaMinutes: s.etaMinutes,
-  feeFrom: s.feeBase,
-  delivery: to ? deliveryQuote(s, to) : null,
-});
+const publicStore = (s: StoreRow, to: AddressRow | null) => {
+  const { open, changesAt } = openStatus(s);
+  return {
+    id: s.id,
+    slug: s.slug,
+    name: s.name,
+    description: s.description,
+    category: s.category,
+    neighborhood: s.neighborhood,
+    city: s.city,
+    state: s.state,
+    isOpen: open,
+    /** Próxima abertura pelos horários; null se a loja abre só pelo botão. */
+    opensAt: open ? null : changesAt,
+    hours: s.hours,
+    minOrder: s.minOrder,
+    etaMinutes: s.etaMinutes,
+    feeFrom: Math.min(s.feeBase, ...s.neighborhoodFees.map((f) => f.fee)),
+    delivery: to ? deliveryQuote(s, to) : null,
+  };
+};
 
 export async function loadMenu(db: Database, storeId: string) {
   const [categories, items] = await Promise.all([

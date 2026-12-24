@@ -1,5 +1,17 @@
 "use client";
-import type { DeliveryQuote, MenuOption, OptionGroup, OrderStatus, PricedLine, PublicUser, AddressSnapshot, StoreStatus } from "@citfood/shared";
+import type {
+  AddressSnapshot,
+  DeliveryQuote,
+  LateLimits,
+  MenuOption,
+  NeighborhoodFee,
+  OptionGroup,
+  OrderStatus,
+  PricedLine,
+  PublicUser,
+  Shift,
+  StoreStatus,
+} from "@citfood/shared";
 import { formatBRL } from "@citfood/shared";
 
 export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
@@ -77,7 +89,11 @@ export interface PublicStore {
   category: string;
   neighborhood: string;
   city: string;
+  state: string;
   isOpen: boolean;
+  /** Próxima abertura pelos horários, se a loja estiver fechada. */
+  opensAt: string | null;
+  hours: Shift[] | null;
   minOrder: number;
   etaMinutes: number;
   feeFrom: number;
@@ -126,6 +142,22 @@ export interface OrderView {
   createdAt: string;
   items: OrderItemView[];
 }
+/** Pedido no quadro da loja, com os tempos usados no alerta de atraso. */
+export interface BoardOrder extends OrderView {
+  acceptedAt: string | null;
+  stageSince: string;
+}
+export interface Board {
+  isOpen: boolean;
+  autoHours: boolean;
+  /** O botão está valendo no lugar do horário. */
+  manual: boolean;
+  changesAt: string | null;
+  state: string;
+  lateLimits: LateLimits;
+  now: string;
+  orders: BoardOrder[];
+}
 export interface OwnStore extends AddressSnapshot {
   id: string;
   name: string;
@@ -142,6 +174,8 @@ export interface OwnStore extends AddressSnapshot {
   feeBase: number;
   feePerKm: number;
   maxKm: number;
+  hours: Shift[] | null;
+  neighborhoodFees: NeighborhoodFee[];
   commissionBps: number;
 }
 export type { MenuOption, OptionGroup, PublicUser };

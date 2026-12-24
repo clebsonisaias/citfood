@@ -5,6 +5,8 @@
 **Decisões relevantes:** D-006 Mercado Pago; D-011 sessão/CSRF; D-012 Codex no Mac; D-013 a D-017 deste pedido em dinheiro. Ver `docs/DECISIONS.md`.
 **Testes realizados (24/12/2026):** 50 testes automatizados (27 domínio, 1 migração, 22 API com Postgres/PostGIS e Redis reais, incluindo concorrência, isolamento entre lojas e tempo real); fluxo completo no navegador (loja e admin em 1280 px, cliente em iPhone 13), com CEP e mapa simulados. ViaCEP e Nominatim reais ainda não foram testados (a nuvem não os alcança).
 
+**Também pronto e não publicado (24/12/2026):** horário automático, alerta de atraso, impressão automática e taxa por bairro (migração `0002_painel_da_loja`, só acrescenta colunas; D-018 a D-021). 63 testes automatizados e fluxo conferido no Chromium. **Falta testar:** impressora térmica real com o atalho do Chrome.
+
 ## Para o primeiro pedido real
 1. Publicar api, worker e web (a API aplica a migração na subida). O **worker** precisa estar no ar: é ele que avisa a loja e recusa pedidos parados.
 2. Criar o primeiro admin: a pessoa cria a conta no app e, no terminal do contêiner da API, roda `node dist/cli/grant-role.js <email> admin`.
@@ -15,12 +17,12 @@
 - Receber os SVGs do logo.
 - Revisão do Codex da entrega 1 e do pedido em dinheiro (no Mac, fora do iCloud).
 - Testar o cadastro pela tela Entrar em produção.
-- Do catálogo, ficaram para depois: fotos (MinIO), horários automáticos, cupons e aviso com o app fechado (Web Push).
+- Do catálogo, ficaram para depois: fotos (MinIO), cupons e aviso com o app fechado (Web Push).
 - Domínio próprio (hoje sslip.io). O Coolify publica a partir do branch `claude/project-thread-3g8c52`; trocar para `main` após o merge.
 
 ## Plano de entregas (Etapa 3)
 1. ✅ **Base:** monorepo, CI, Docker, Postgres/PostGIS/Redis, auth e papéis, tokens da marca, health checks.
-2. 🟡 **Catálogo** (falta: fotos, horários): cadastro de restaurante (admin aprova), cardápio com adicionais, horários, área e taxa.
+2. 🟡 **Catálogo** (falta: fotos): cadastro de restaurante (admin aprova), cardápio com adicionais, horários, área e taxa.
 3. 🟡 **Cliente** (falta: cupom): home, busca, loja, sacola, endereço, cálculo de taxa, cupom.
 4. ✅ **Pedido + quadro da loja:** máquina de estados, outbox, Socket.IO, alerta sonoro, acompanhar pedido.
 5. **Pagamentos:** ✅ dinheiro (troco); falta Pix e cartão via gateway com split, webhooks, reembolso.

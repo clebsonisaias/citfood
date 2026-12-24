@@ -1,5 +1,5 @@
-import { and, eq, lte, sql } from "drizzle-orm";
-import { assertTransition, type Actor, type OrderStatus } from "@citfood/shared";
+import { and, eq, lte } from "drizzle-orm";
+import { assertTransition, manualOpen, type Actor, type OrderStatus } from "@citfood/shared";
 import type { Database } from "./client.js";
 import { ORDER_TOPIC, type OrderEventPayload } from "./outbox.js";
 import { orderEvents, orders, outbox, stores } from "./schema.js";
@@ -63,7 +63,7 @@ export const NO_ANSWER_REASON = "O restaurante não respondeu a tempo.";
 
 /**
  * Recusa pedidos que a loja não respondeu no prazo e fecha a loja,
- * para que outros clientes não peçam a quem não está atendendo.
+ * para que outros clientes não peçam a quem não está atendendo. Com horários, ela volta na próxima abertura.
  */
 export async function rejectUnansweredOrders(db: Database, now = new Date()): Promise<number> {
   const late = await db
@@ -90,7 +90,10 @@ export async function rejectUnansweredOrders(db: Database, now = new Date()): Pr
     });
     if (!done) continue;
     count++;
-    await db.update(stores).set({ isOpen: false, updatedAt: sql`now()` }).where(eq(stores.id, o.storeId));
+    await db.transaction(async (tx) => {
+      const [store] = await tx.select().from(stores).where(eq(stores.id, o.storeId)).for("update");
+      if (store) await tx.update(stores).set({ ...manualOpen(store, false, now), updatedAt: now }).where(eq(stores.id, store.id));
+    });
   }
   return count;
 }

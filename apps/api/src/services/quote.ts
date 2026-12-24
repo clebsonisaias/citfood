@@ -3,23 +3,25 @@ import { addresses, products, stores, type Database, type Tx } from "@citfood/db
 import {
   CartError,
   haversineMeters,
+  neighborhoodFee,
+  openStatus,
   priceCart,
   quoteDeliveryFee,
   type CartLine,
   type DeliveryQuote,
-  type LatLng,
 } from "@citfood/shared";
 import { HttpError } from "./http.js";
 
 export type StoreRow = typeof stores.$inferSelect;
 export type AddressRow = typeof addresses.$inferSelect;
 
-export const deliveryQuote = (store: StoreRow, to: LatLng): DeliveryQuote =>
+export const deliveryQuote = (store: StoreRow, to: AddressRow): DeliveryQuote =>
   quoteDeliveryFee(haversineMeters(store, to), {
     baseKm: store.feeBaseKm,
     baseFee: store.feeBase,
     perKmFee: store.feePerKm,
     maxKm: store.maxKm,
+    fixedFee: neighborhoodFee(store.neighborhoodFees, store, to),
   });
 
 /** Endereço do próprio usuário; o de outra pessoa é tratado como inexistente. */
@@ -35,7 +37,7 @@ export async function ownAddress(db: Database | Tx, userId: string, addressId: s
 /** Confere a loja, o cardápio, a área e o pedido mínimo e devolve os valores calculados no servidor. */
 export async function quoteOrder(db: Database | Tx, store: StoreRow | undefined, address: AddressRow, items: CartLine[]) {
   if (!store || store.status !== "active") throw new HttpError(404, "STORE_NOT_FOUND");
-  if (!store.isOpen) throw new HttpError(409, "STORE_CLOSED");
+  if (!openStatus(store).open) throw new HttpError(409, "STORE_CLOSED");
 
   const rows = await db
     .select()

@@ -18,6 +18,23 @@ function ring(ctx: AudioContext) {
   });
 }
 
+/** Dois tons graves, uma vez: atraso não deve ser confundido com pedido novo. */
+function lowTone(ctx: AudioContext) {
+  [0, 0.4].forEach((at) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const t = ctx.currentTime + at;
+    osc.type = "triangle";
+    osc.frequency.value = 330;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.5, t + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.36);
+  });
+}
+
 const EVERY_MS = 2_500;
 
 /**
@@ -37,13 +54,14 @@ export function useAlarm(ringing: boolean) {
     if (test && c.state === "running") ring(c);
   }, []);
 
-  // Qualquer toque na página libera (ou religa) o som.
+  // Qualquer toque na página libera (ou religa) o som. É no "click", e não ao encostar: o aviso de som desligado
+  // some nessa hora, a tela sobe e o toque no botão se perderia.
   useEffect(() => {
     const unlock = () => void enable();
-    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("click", unlock);
     window.addEventListener("keydown", unlock);
     return () => {
-      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("click", unlock);
       window.removeEventListener("keydown", unlock);
       void ctx.current?.close();
       ctx.current = null;
@@ -61,7 +79,11 @@ export function useAlarm(ringing: boolean) {
     return () => clearInterval(timer);
   }, [ringing, ready]);
 
-  return { ready, enable };
+  const warn = useCallback(() => {
+    if (ctx.current?.state === "running") lowTone(ctx.current);
+  }, []);
+
+  return { ready, enable, warn };
 }
 
 /** Mantém a tela acesa enquanto a loja está aberta, quando o aparelho permite. */

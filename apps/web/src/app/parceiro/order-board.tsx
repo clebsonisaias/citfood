@@ -1,13 +1,16 @@
 "use client";
-import { useEffect, useState } from "react";
-import { TERMINAL_STATUSES, formatAddress, formatBRL, type OrderStatus } from "@citfood/shared";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { TERMINAL_STATUSES, formatAddress, formatBRL, formatMoment, orderLateness, storeTimeZone, type LateReason, type Lateness, type OrderStatus } from "@citfood/shared";
 import { IconBell } from "@/components/icons";
 import { OrderItems, OrderTotals } from "@/components/order-summary";
 import { Button, Dialog, ErrorNote, Field, Skeleton, buttonClass } from "@/components/ui";
 import { useAlarm, useWakeLock } from "@/lib/alarm";
-import { ApiError, api, type OrderView } from "@/lib/api";
+import { ApiError, api, type Board, type BoardOrder, type OrderView } from "@/lib/api";
 import { useAction, useLive } from "@/lib/hooks";
 import { FAILED, STATUS_LABEL, formatKm, formatPhone, formatTime } from "@/lib/order-text";
+import { printSettings, usePrinter } from "@/lib/printing";
+import { BoardSettings } from "./board-settings";
+import { Receipt } from "./receipt";
 
 const NEXT: Partial<Record<OrderStatus, { to: OrderStatus; label: string }>> = {
   PLACED: { to: "ACCEPTED", label: "Aceitar pedido" },
@@ -23,23 +26,74 @@ const COLUMNS: { title: string; statuses: OrderStatus[]; empty: string }[] = [
 ];
 const REASONS = ["Item em falta", "Sem entregador agora", "Cozinha lotada", "Endereço fora da área"];
 
-export function OrderBoard({ canOpen }: { canOpen: boolean }) {
-  const { data, error, reload } = useLive<{ isOpen: boolean; orders: OrderView[] }>("/merchant/orders", 10_000);
+const LATE_TEXT: Record<LateReason, string> = {
+  promise: "Passou do prazo prometido ao cliente",
+  kitchen: "Demorando na cozinha",
+  ready: "Pronto e ainda não saiu",
+  route: "Demorando na entrega",
+};
+
+function openingText(b: Board, now: Date) {
+  if (!b.autoHours) return b.isOpen ? "Deixe esta tela aberta para ouvir os pedidos." : "Os clientes veem o cardápio, mas não conseguem pedir.";
+  const when = b.changesAt && formatMoment(new Date(b.changesAt), now, storeTimeZone(b.state));
+  if (b.isOpen) return `${b.manual ? "Aberta fora do horário. " : ""}${when ? `Fecha ${when}. ` : ""}Deixe esta tela aberta para ouvir os pedidos.`;
+  return `${b.manual ? "Fechada antes do horário. " : ""}${when ? `Abre sozinha ${when}.` : "Abra pelo botão."}`;
+}
+
+/** Hora do servidor, atualizada a cada 5 segundos: o relógio do aparelho pode estar errado. */
+function useServerNow(serverNow: string | undefined) {
+  const skew = useMemo(() => (serverNow ? Date.parse(serverNow) - Date.now() : 0), [serverNow]);
+  const [tick, setTick] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setTick(Date.now()), 5_000);
+    return () => clearInterval(t);
+  }, []);
+  return useMemo(() => new Date(tick + skew), [tick, skew]);
+}
+
+export function OrderBoard({ canOpen, storeName }: { canOpen: boolean; storeName: string }) {
+  const { data, error, reload } = useLive<Board>("/merchant/orders", 10_000);
   const toggle = useAction();
   const [rejecting, setRejecting] = useState<OrderView | null>(null);
+  const [settings, setSettings] = useState(false);
+  const { paper } = printSettings.use();
+  const printer = usePrinter(data?.orders);
+  const now = useServerNow(data?.now);
 
   const fresh = data?.orders.filter((o) => o.status === "PLACED").length ?? 0;
   const alarm = useAlarm(fresh > 0);
   useWakeLock(data?.isOpen ?? false);
 
+  const late = new Map<string, Lateness>();
+  for (const o of data?.orders ?? []) {
+    const l = orderLateness(
+      { status: o.status, etaMinutes: o.etaMinutes, acceptedAt: o.acceptedAt ? new Date(o.acceptedAt) : null, stageSince: new Date(o.stageSince) },
+      data!.lateLimits,
+      now,
+    );
+    if (l) late.set(o.id, l);
+  }
+  // Um toque por pedido e motivo; o cartão continua marcado até a etapa mudar.
+  const lateKeys = [...late].map(([id, l]) => `${id}:${l.reason}`).join(" ");
+  const warned = useRef(new Set<string>());
+  const { ready: soundReady, warn } = alarm;
   useEffect(() => {
-    if (!fresh) return;
+    if (!soundReady || !lateKeys) return;
+    const unheard = lateKeys.split(" ").filter((k) => !warned.current.has(k));
+    if (!unheard.length) return;
+    unheard.forEach((k) => warned.current.add(k));
+    warn();
+  }, [lateKeys, soundReady, warn]);
+
+  const title = fresh ? `(${fresh}) Pedido novo · CITfood` : late.size ? `(${late.size}) Atrasado · CITfood` : null;
+  useEffect(() => {
+    if (!title) return;
     const before = document.title;
-    document.title = `(${fresh}) Pedido novo · CITfood`;
+    document.title = title;
     return () => {
       document.title = before;
     };
-  }, [fresh]);
+  }, [title]);
 
   if (!data) return error ? <ErrorNote error={error} /> : <Skeleton />;
   const { isOpen, orders } = data;
@@ -50,11 +104,14 @@ export function OrderBoard({ canOpen }: { canOpen: boolean }) {
       <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-white p-4" aria-label="Situação da loja">
         <p className="mr-auto" role="status">
           <span className={`font-semibold ${isOpen ? "text-teal-deep" : ""}`}>{isOpen ? "Loja aberta" : "Loja fechada"}</span>
-          <span className="block text-sm text-muted">{isOpen ? "Deixe esta tela aberta para ouvir os pedidos." : "Os clientes veem o cardápio, mas não conseguem pedir."}</span>
+          <span className="block text-sm text-muted">{openingText(data, now)}</span>
         </p>
         <Button variant="quiet" onClick={() => void alarm.enable(true)}>
           <IconBell className="h-5 w-5" />
           {alarm.ready ? "Testar som" : "Ativar som"}
+        </Button>
+        <Button variant="quiet" onClick={() => setSettings(true)}>
+          Ajustes
         </Button>
         {(canOpen || isOpen) && (
           <Button
@@ -73,6 +130,16 @@ export function OrderBoard({ canOpen }: { canOpen: boolean }) {
       </section>
       <ErrorNote error={toggle.error} />
       {isOpen && !alarm.ready && <ErrorNote error="O som está desligado neste aparelho. Toque em “Ativar som” para ouvir os pedidos." />}
+      {printer.waited && <ErrorNote error="O navegador pediu confirmação para imprimir. Em “Ajustes”, veja como imprimir direto." />}
+      {late.size > 0 && (
+        <p role="status" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-800">
+          {late.size === 1 ? "1 pedido atrasado" : `${late.size} pedidos atrasados`}:{" "}
+          {orders
+            .filter((o) => late.has(o.id))
+            .map((o) => `nº ${o.number}`)
+            .join(", ")}
+        </p>
+      )}
       {!!error && <ErrorNote error="Sem conexão: pedidos novos podem não aparecer. Verifique a internet." />}
 
       <div className="grid items-start gap-5 lg:grid-cols-3">
@@ -85,7 +152,7 @@ export function OrderBoard({ canOpen }: { canOpen: boolean }) {
               </h3>
               {list.length === 0 && <p className="rounded-2xl border border-dashed border-line p-4 text-sm text-muted">{c.empty}</p>}
               {list.map((o) => (
-                <OrderCard key={o.id} order={o} reload={reload} onReject={() => setRejecting(o)} />
+                <OrderCard key={o.id} order={o} now={now} late={late.get(o.id)} onPrint={() => printer.print(o)} reload={reload} onReject={() => setRejecting(o)} />
               ))}
             </section>
           );
@@ -108,19 +175,16 @@ export function OrderBoard({ canOpen }: { canOpen: boolean }) {
           </ul>
         </details>
       )}
+      {settings && <BoardSettings limits={data.lateLimits} orders={orders} onClose={() => setSettings(false)} reload={reload} />}
+      {printer.job && <Receipt order={printer.job} storeName={storeName} paper={paper} />}
       {rejecting && <RejectDialog order={rejecting} onClose={() => setRejecting(null)} reload={reload} />}
     </div>
   );
 }
 
 /** Minutos que faltam para a recusa automática. */
-function Countdown({ until }: { until: string }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 5_000);
-    return () => clearInterval(t);
-  }, []);
-  const min = Math.ceil((new Date(until).getTime() - now) / 60_000);
+function Countdown({ until, now }: { until: string; now: Date }) {
+  const min = Math.ceil((new Date(until).getTime() - now.getTime()) / 60_000);
   return (
     <p className="text-sm font-semibold text-red-700">
       {min > 0 ? `Responda em até ${min} min ou o pedido será recusado.` : "Prazo encerrado: o pedido será recusado."}
@@ -128,18 +192,33 @@ function Countdown({ until }: { until: string }) {
   );
 }
 
-function OrderCard({ order: o, reload, onReject }: { order: OrderView; reload: () => Promise<void>; onReject: () => void }) {
+interface CardProps {
+  order: BoardOrder;
+  now: Date;
+  late?: Lateness;
+  reload: () => Promise<void>;
+  onReject: () => void;
+  onPrint: () => void;
+}
+
+function OrderCard({ order: o, now, late, reload, onReject, onPrint }: CardProps) {
   const { busy, error, run } = useAction();
   const next = NEXT[o.status];
   return (
-    <article aria-label={`Pedido ${o.number}`} className={`flex flex-col gap-3 rounded-2xl border bg-white p-4 ${o.status === "PLACED" ? "border-2 border-teal" : "border-line"}`}>
+    <article aria-label={`Pedido ${o.number}`} className={`flex flex-col gap-3 rounded-2xl border bg-white p-4 ${late ? "border-2 border-red-600" : o.status === "PLACED" ? "border-2 border-teal" : "border-line"}`}>
       <header className="flex items-baseline justify-between gap-3">
         <span className="text-lg font-semibold">Nº {o.number}</span>
         <span className="text-sm text-muted">
           {o.status === "PLACED" ? "Novo" : STATUS_LABEL[o.status]} · {formatTime(o.createdAt)}
         </span>
       </header>
-      {o.status === "PLACED" && <Countdown until={o.respondBy} />}
+      {o.status === "PLACED" && <Countdown until={o.respondBy} now={now} />}
+      {late && (
+        <p className="text-sm font-semibold text-red-700">
+          {LATE_TEXT[late.reason]}
+          {late.overBy > 0 && `, há ${late.overBy} min`}.
+        </p>
+      )}
       <OrderItems order={o} />
       <OrderTotals order={o} />
       <div className="rounded-xl bg-surface p-3 text-sm">
@@ -158,6 +237,11 @@ function OrderCard({ order: o, reload, onReject }: { order: OrderView; reload: (
           >
             Abrir no mapa
           </a>
+          {o.status !== "PLACED" && (
+            <button type="button" onClick={onPrint} className="inline-flex min-h-11 items-center font-semibold text-teal-deep hover:underline">
+              Imprimir
+            </button>
+          )}
         </div>
       </div>
       <ErrorNote error={error} />
