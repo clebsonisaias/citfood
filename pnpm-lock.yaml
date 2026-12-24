@@ -143,6 +143,9 @@ importers:
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.8
+      vitest:
+        specifier: ^4.0.0
+        version: 4.1.12(@types/node@22.20.8)(vite@8.4.4(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16))
 
   packages/db:
     dependencies:

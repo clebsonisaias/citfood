@@ -36,6 +36,13 @@
       "when": 1798135808342,
       "tag": "0004_seguranca",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798148905100,
+      "tag": "0006_fidelidade_e_avisos",
+      "breakpoints": true
     }
   ]
 }

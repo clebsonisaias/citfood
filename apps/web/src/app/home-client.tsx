@@ -5,6 +5,7 @@ import { formatBRL, formatMoment, storeTimeZone } from "@citfood/shared";
 import { AddressDialog } from "@/components/address";
 import { IconBowl, IconBox, IconBurger, IconCake, IconChevronDown, IconPin, IconPizza, IconSearch, IconSushi } from "@/components/icons";
 import { Logo } from "@/components/logo";
+import { ReorderShelf } from "@/components/reorder";
 import { Button, EmptyState, ErrorNote, Skeleton, buttonClass } from "@/components/ui";
 import { ApiError, api, type PublicStore, type SavedAddress } from "@/lib/api";
 import { useSession } from "@/lib/hooks";
@@ -184,6 +185,8 @@ export function HomeClient() {
           })}
         </ul>
       </section>
+
+      <ReorderShelf user={user} />
 
       <section aria-labelledby="lojas-title" className="px-5 pt-7">
         <h2 id="lojas-title" className="mb-3 text-xl font-semibold">

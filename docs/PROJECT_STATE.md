@@ -19,6 +19,9 @@ Pronta e testada em cima do painel da loja, sem publicar (D-030, D-031; migraç�
 ## Correções de segurança (24/12/2026)
 Prontas e testadas, sem publicar (D-032 a D-035; migração `0004_seguranca`, só acrescenta colunas e um índice): limites contra pedidos falsos, limite de senhas por conta, conferência do GPS, nova análise de loja que muda nome ou endereço, bloqueio de contas, troca de senha e saída de todos os aparelhos. Antes de publicar, confira se há só um proxy na frente da API (`TRUST_PROXY_HOPS=1`).
 
+## Para o cliente voltar (24/12/2026)
+Pedir de novo, cartão fidelidade e cardápio do dia no WhatsApp prontos e testados, sem publicar (D-050 a D-053; migração `0006_fidelidade_e_avisos`). Parte do branch das correções de segurança. O envio automático espera a conta da Meta (`docs/WHATSAPP.md`) e não foi testado com ela. A migração 0005 é do branch da marmita agendada: ao juntar, mantenha a ordem e o `when` crescente no `_journal.json`.
+
 ## Pendências
 - Segurança: confirmar telefone por código e recuperar senha (dependem de serviço de SMS/WhatsApp e de e-mail).
 - Receber os SVGs do logo.

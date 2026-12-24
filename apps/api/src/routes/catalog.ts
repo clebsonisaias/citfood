@@ -29,6 +29,7 @@ const publicStore = (s: StoreRow, to: AddressRow | null) => {
     opensAt: open ? null : changesAt,
     hours: s.hours,
     minOrder: s.minOrder,
+    loyalty: s.loyalty,
     etaMinutes: s.etaMinutes,
     feeFrom: Math.min(s.feeBase, ...s.neighborhoodFees.map((f) => f.fee)),
     delivery: to ? deliveryQuote(s, to) : null,

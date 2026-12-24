@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { formatBRL } from "@citfood/shared";
+import { TERMINAL_STATUSES, formatBRL } from "@citfood/shared";
+import { ReorderButton } from "@/components/reorder";
 import { EmptyState, ErrorNote, PageHeader, SignInPrompt, Skeleton, buttonClass } from "@/components/ui";
 import { ApiError, type OrderView } from "@/lib/api";
 import { useLive } from "@/lib/hooks";
@@ -26,16 +27,19 @@ export function OrdersClient() {
           </EmptyState>
         )}
         {data?.orders.map((o) => (
-          <Link key={o.id} href={`/pedido/${o.id}`} className="flex flex-col gap-1 rounded-2xl border border-line bg-white p-4 hover:border-teal">
-            <span className="flex justify-between gap-3">
-              <span className="font-semibold">{o.storeName}</span>
-              <span className="tabular-nums">{formatBRL(o.total)}</span>
-            </span>
-            <span className="text-sm font-medium text-teal-deep">{STATUS_LABEL[o.status]}</span>
-            <span className="text-sm text-muted">
-              Nº {o.number} · {formatDateTime(o.createdAt)} · {o.items.map((i) => `${i.quantity}× ${i.name}`).join(", ")}
-            </span>
-          </Link>
+          <article key={o.id} className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-4 hover:border-teal">
+            <Link href={`/pedido/${o.id}`} className="flex flex-col gap-1">
+              <span className="flex justify-between gap-3">
+                <span className="font-semibold">{o.storeName}</span>
+                <span className="tabular-nums">{formatBRL(o.total)}</span>
+              </span>
+              <span className="text-sm font-medium text-teal-deep">{STATUS_LABEL[o.status]}</span>
+              <span className="text-sm text-muted">
+                Nº {o.number} · {formatDateTime(o.createdAt)} · {o.items.map((i) => `${i.quantity}× ${i.name}`).join(", ")}
+              </span>
+            </Link>
+            {TERMINAL_STATUSES.has(o.status) && <ReorderButton orderId={o.id} storeName={o.storeName} />}
+          </article>
         ))}
       </div>
     </>

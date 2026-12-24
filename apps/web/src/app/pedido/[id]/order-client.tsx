@@ -1,8 +1,10 @@
 "use client";
-import Link from "next/link";
 import { TERMINAL_STATUSES, formatAddress, type OrderStatus } from "@citfood/shared";
 import { IconCheck } from "@/components/icons";
+import { StoreLoyalty } from "@/components/loyalty";
+import { StoreMenuAlert } from "@/components/menu-alert";
 import { OrderItems, OrderTotals } from "@/components/order-summary";
+import { ReorderButton } from "@/components/reorder";
 import { Button, ErrorNote, PageHeader, SignInPrompt, Skeleton, buttonClass } from "@/components/ui";
 import { ApiError, api, type OrderView } from "@/lib/api";
 import { useAction, useLive } from "@/lib/hooks";
@@ -110,9 +112,13 @@ export function OrderClient({ id }: { id: string }) {
           </Button>
         )}
         {done && (
-          <Link href={`/loja/${o.store.slug}`} className={buttonClass()}>
-            Pedir de novo neste restaurante
-          </Link>
+          <ReorderButton primary orderId={o.id} storeName={o.store.name} />
+        )}
+        {o.status === "DELIVERED" && (
+          <>
+            <StoreLoyalty store={{ ...o.store, loyalty: null }} signedIn />
+            <StoreMenuAlert slug={o.store.slug} />
+          </>
         )}
       </div>
     </>

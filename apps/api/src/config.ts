@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+/** Variável vazia no painel conta como não preenchida. */
+const optional = z
+  .string()
+  .optional()
+  .transform((s) => s?.trim() || undefined);
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   API_PORT: z.coerce.number().int().positive().default(4000),
@@ -15,6 +21,9 @@ const envSchema = z.object({
   /** Trocáveis sem mexer no código (exigência do Nominatim público). */
   NOMINATIM_URL: z.url().default("https://nominatim.openstreetmap.org"),
   VIACEP_URL: z.url().default("https://viacep.com.br"),
+  /** Aviso da Meta (respostas "SAIR"). Sem os dois, o cardápio no WhatsApp não é oferecido. */
+  WHATSAPP_APP_SECRET: optional,
+  WHATSAPP_VERIFY_TOKEN: optional,
   SESSION_TTL_DAYS: z.coerce.number().int().positive().default(30),
 });
 
