@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { formatBRL, resolveOptions } from "@citfood/shared";
+import { WEEKDAYS, formatBRL, formatMinute, formatMoment, resolveOptions, storeTimeZone, type Shift } from "@citfood/shared";
 import { CartBar } from "@/components/cart-bar";
 import { Button, Dialog, EmptyState, ErrorNote, PageHeader, Skeleton, Stepper, buttonClass } from "@/components/ui";
 import { ApiError, api, type MenuCategory, type MenuProduct, type PublicStore } from "@/lib/api";
@@ -123,6 +123,25 @@ function ProductDialog({ store, product, onClose }: { store: PublicStore; produc
   );
 }
 
+function Hours({ hours }: { hours: Shift[] }) {
+  return (
+    <details>
+      <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-teal-deep">Ver horários</summary>
+      <dl className="grid max-w-sm grid-cols-[6rem_1fr] gap-y-1 pb-2">
+        {[1, 2, 3, 4, 5, 6, 0].map((day) => {
+          const list = hours.filter((h) => h.day === day).sort((a, b) => a.open - b.open);
+          return (
+            <div key={day} className="contents">
+              <dt>{WEEKDAYS[day]}</dt>
+              <dd>{list.length ? list.map((h) => `${formatMinute(h.open)} às ${formatMinute(h.close)}`).join(", ") : "Fechado"}</dd>
+            </div>
+          );
+        })}
+      </dl>
+    </details>
+  );
+}
+
 export function StoreClient({ slug }: { slug: string }) {
   const { user } = useSession();
   const addressId = chosenAddress.use();
@@ -183,7 +202,8 @@ export function StoreClient({ slug }: { slug: string }) {
           {s.minOrder > 0 && ` · mínimo ${formatBRL(s.minOrder)}`}
         </p>
         <p>Pagamento em dinheiro na entrega.</p>
-        {!s.isOpen && <p className="mt-2 rounded-xl bg-surface p-3 font-semibold text-ink">Fechado agora. Você pode ver o cardápio, mas o pedido só sai quando a loja abrir.</p>}
+        {!s.isOpen && <p className="mt-2 rounded-xl bg-surface p-3 font-semibold text-ink">Fechado agora. {s.opensAt ? `Abre ${formatMoment(new Date(s.opensAt), new Date(), storeTimeZone(s.state))}.` : "Você pode ver o cardápio, mas o pedido só sai quando a loja abrir."}</p>}
+        {s.hours && <Hours hours={s.hours} />}
         {s.delivery && !s.delivery.available && (
           <p className="mt-2 rounded-xl bg-surface p-3 font-semibold text-ink">Este restaurante não entrega no endereço escolhido.</p>
         )}

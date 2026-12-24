@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { desc, eq } from "drizzle-orm";
 import { orders, stores, transitionOrder, userRoles, users, type Database } from "@citfood/db";
-import { adminStoreSchema, transitionSchema } from "@citfood/shared";
+import { adminStoreSchema, openStatus, transitionSchema } from "@citfood/shared";
 import { HttpError, parse, parseId } from "../services/http.js";
 import { orderView } from "./orders.js";
 
@@ -19,6 +19,7 @@ export async function adminRoutes(app: FastifyInstance, opts: { db: Database }) 
       stores: rows.map(({ store: { lat: _la, lng: _ln, lastOrderNumber, ...s }, ...o }) => ({
         ...s,
         ...o,
+        isOpen: s.status === "active" && openStatus(s).open,
         orderCount: lastOrderNumber,
       })),
     };

@@ -14,7 +14,16 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { ORDER_STATUSES, STORE_STATUSES, type AddressSnapshot, type OptionGroup, type PricedLine } from "@citfood/shared";
+import {
+  ORDER_STATUSES,
+  STORE_STATUSES,
+  type AddressSnapshot,
+  type LateLimits,
+  type NeighborhoodFee,
+  type OptionGroup,
+  type PricedLine,
+  type Shift,
+} from "@citfood/shared";
 
 export const roleEnum = pgEnum("role", ["customer", "merchant", "courier", "admin"]);
 export const userStatusEnum = pgEnum("user_status", ["active", "blocked"]);
@@ -121,7 +130,10 @@ export const stores = pgTable(
     document: text("document").notNull(),
     ...addressColumns(),
     status: storeStatusEnum("status").notNull().default("pending"),
+    /** Último uso do botão abrir/fechar. Com horários, só vale até `manualUntil`: use sempre `openStatus`. */
     isOpen: boolean("is_open").notNull().default(false),
+    hours: jsonb("hours").$type<Shift[]>(),
+    manualUntil: timestamp("manual_until", { withTimezone: true }),
     minOrder: integer("min_order").notNull().default(0),
     /** Tempo médio do pedido aceito até a entrega. */
     etaMinutes: integer("eta_minutes").notNull().default(40),
@@ -129,6 +141,9 @@ export const stores = pgTable(
     feeBase: integer("fee_base").notNull(),
     feePerKm: integer("fee_per_km").notNull(),
     maxKm: doublePrecision("max_km").notNull(),
+    neighborhoodFees: jsonb("neighborhood_fees").$type<NeighborhoodFee[]>().notNull().default([]),
+    /** Limites do alerta de atraso; null = padrão. */
+    lateLimits: jsonb("late_limits").$type<LateLimits>(),
     commissionBps: integer("commission_bps").notNull().default(0),
     /** Número do último pedido da loja (sequência por loja). */
     lastOrderNumber: integer("last_order_number").notNull().default(0),

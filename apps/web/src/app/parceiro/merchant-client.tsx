@@ -3,7 +3,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Panel, Tabs } from "@/components/panel";
 import { Button, ErrorNote, Skeleton } from "@/components/ui";
 import { api, type MenuCategory, type OwnStore } from "@/lib/api";
+import { HoursForm } from "./hours-form";
 import { MenuEditor } from "./menu-editor";
+import { NeighborhoodsForm } from "./neighborhoods-form";
 import { OrderBoard } from "./order-board";
 import { StoreForm } from "./store-form";
 
@@ -23,7 +25,7 @@ export function MerchantClient() {
 function Dashboard() {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [tab, setTab] = useState<"orders" | "menu" | "store" | null>(null);
+  const [tab, setTab] = useState<"orders" | "menu" | "hours" | "store" | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -77,19 +79,22 @@ function Dashboard() {
         tabs={[
           ...(store.status !== "pending" ? [{ id: "orders" as const, label: "Pedidos" }] : []),
           { id: "menu", label: "Cardápio" },
+          { id: "hours", label: "Horários" },
           { id: "store", label: "Dados e entrega" },
         ]}
       />
       {/* O quadro continua montado nas outras abas para o alerta de pedido novo não parar. */}
       {store.status !== "pending" && (
         <div hidden={current !== "orders"}>
-          <OrderBoard canOpen={active} />
+          <OrderBoard canOpen={active} storeName={store.name} />
         </div>
       )}
       {current === "menu" && <MenuEditor menu={menu} reload={load} />}
+      {current === "hours" && <HoursForm store={store} onSaved={load} />}
       {current === "store" && (
-        <div className="max-w-xl">
+        <div className="flex max-w-xl flex-col gap-8">
           <StoreForm store={store} onSaved={load} />
+          <NeighborhoodsForm store={store} onSaved={load} />
         </div>
       )}
     </>

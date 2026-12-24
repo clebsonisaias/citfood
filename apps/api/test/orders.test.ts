@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Redis } from "ioredis";
 import { io as connect } from "socket.io-client";
 import { createDb, rejectUnansweredOrders, relayOutbox, runMigrations } from "@citfood/db";
+import { localWeekMinute } from "@citfood/shared";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { createGeocoder, type Geocoder } from "../src/services/geocoder.js";
@@ -256,6 +257,105 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)("catálogo e pedidos", () => {
     expect(await rejectUnansweredOrders(conn.db, new Date(Date.now() + 9 * 60_000))).toBe(1);
     expect((await ana.call("GET", `/orders/${id}`)).body.order.status).toBe("REJECTED");
     expect((await shop.owner.call("GET", "/merchant/orders")).body.isOpen).toBe(false);
+  });
+
+  /** Turno em torno de agora (deslocado em minutos), no fuso da loja de teste. */
+  const shiftAround = (from: number, to: number) => {
+    const at = (d: number) => (localWeekMinute(new Date(), "America/Sao_Paulo") + d + 10_080) % 10_080;
+    return [{ day: Math.floor(at(from) / 1440), open: at(from) % 1440, close: at(to) % 1440 }];
+  };
+
+  it("horários: abre e fecha sozinha, e o botão vale até a próxima mudança", async () => {
+    const shop = await openStore();
+    const ana = await customerWithAddress();
+    const hours = (h: unknown) => shop.owner.call("PUT", "/merchant/store/hours", { hours: h });
+    const board = async () => (await shop.owner.call("GET", "/merchant/orders")).body;
+    const seen = async () => (await ana.call("GET", "/stores")).body.stores[0];
+    const order = async () => (await ana.call("POST", "/orders", orderInput(shop, ana.addressId))).body;
+
+    await hours(shiftAround(120, 180));
+    expect(await seen()).toMatchObject({ isOpen: false });
+    expect(new Date((await seen()).opensAt).getTime()).toBeGreaterThan(Date.now() + 118 * 60_000);
+    expect((await order()).error).toBe("STORE_CLOSED");
+    // Abrir fora do horário vale até a próxima abertura.
+    await shop.owner.call("POST", "/merchant/store/open", { open: true });
+    expect(await board()).toMatchObject({ isOpen: true, manual: true, autoHours: true });
+    expect((await order()).order.status).toBe("PLACED");
+
+    await hours(shiftAround(-60, 60));
+    expect(await board()).toMatchObject({ isOpen: true, manual: false });
+    await shop.owner.call("POST", "/merchant/store/open", { open: false });
+    expect(await board()).toMatchObject({ isOpen: false, manual: true });
+    await conn.sql`update stores set manual_until = now() - interval '1 second'`;
+    expect(await board()).toMatchObject({ isOpen: true, manual: false });
+
+    // Sem resposta: fecha até a próxima abertura, não para sempre.
+    expect(await rejectUnansweredOrders(conn.db, new Date(Date.now() + 9 * 60_000))).toBe(1);
+    expect(await board()).toMatchObject({ isOpen: false, manual: true });
+
+    // Desligar os horários mantém a situação do momento e devolve o controle ao botão.
+    expect((await hours(null)).body.store).toMatchObject({ isOpen: false, hours: null, manualUntil: null });
+    await shop.owner.call("POST", "/merchant/store/open", { open: true });
+    expect(await board()).toMatchObject({ isOpen: true, autoHours: false, changesAt: null });
+  });
+
+  it("horários: valida, exige loja aprovada com cardápio e loja bloqueada não abre sozinha", async () => {
+    const shop = await openStore();
+    const hours = (h: unknown) => shop.owner.call("PUT", "/merchant/store/hours", { hours: h });
+    expect((await hours([{ day: 1, open: 600, close: 900 }, { day: 1, open: 800, close: 1000 }])).status).toBe(400);
+    expect((await hours([{ day: 7, open: 600, close: 900 }])).status).toBe(400);
+    await shop.owner.call("POST", `/merchant/products/${shop.productId}/available`, { available: false });
+    expect((await hours(shiftAround(-60, 60))).body.error).toBe("EMPTY_MENU");
+    await shop.owner.call("POST", `/merchant/products/${shop.productId}/available`, { available: true });
+    expect((await hours(shiftAround(-60, 60))).status).toBe(200);
+    await shop.admin.call("PATCH", `/admin/stores/${shop.store.id}`, { status: "blocked" });
+    expect((await shop.owner.call("GET", "/merchant/orders")).body.isOpen).toBe(false);
+    expect((await hours(shiftAround(-60, 60))).body.error).toBe("STORE_NOT_ACTIVE");
+    const bia = await signUp("Bia");
+    expect((await bia.call("PUT", "/merchant/store/hours", { hours: null })).status).toBe(403);
+    expect((await bia.call("PUT", "/merchant/store/neighborhoods", { fees: [] })).status).toBe(404);
+    expect((await bia.call("PUT", "/merchant/store/late-limits", { kitchen: 1, ready: 1, route: 1 })).status).toBe(404);
+  });
+
+  it("taxa por bairro: substitui a taxa por km só no bairro e na cidade da loja, sem passar da distância", async () => {
+    const shop = await openStore();
+    const save = (fees: object[]) => shop.owner.call("PUT", "/merchant/store/neighborhoods", { fees });
+    expect((await save([{ name: "Centro", fee: 1 }, { name: " centro ", fee: 2 }])).status).toBe(400);
+    expect((await save([{ name: "São Francisco", fee: 300 }])).status).toBe(200);
+    const fee = async (who: Awaited<ReturnType<typeof customerWithAddress>>) =>
+      (await who.call("GET", `/stores?addressId=${who.addressId}`)).body.stores[0].delivery;
+
+    const ana = await customerWithAddress("Ana", { neighborhood: "sao francisco" });
+    const bia = await customerWithAddress("Bia");
+    const cid = await customerWithAddress("Cid", { neighborhood: "São Francisco", city: "Raposa" });
+    const davi = await customerWithAddress("Davi", { neighborhood: "São Francisco", coords: FAR });
+    expect(await fee(ana)).toMatchObject({ available: true, fee: 300 });
+    expect(await fee(bia)).toMatchObject({ available: true, fee: 700 });
+    expect(await fee(cid)).toMatchObject({ available: true, fee: 700 });
+    expect(await fee(davi)).toMatchObject({ available: false });
+
+    // Quem estava com a taxa antiga na tela recebe o novo total antes de confirmar.
+    const old = await ana.call("POST", "/orders", orderInput(shop, ana.addressId));
+    expect(old.body).toMatchObject({ error: "PRICE_CHANGED", quote: { deliveryFee: 300, total: 4500 } });
+    expect((await ana.call("POST", "/orders", orderInput(shop, ana.addressId, { expectedTotal: 4500 }))).status).toBe(201);
+    // Editar o cadastro não apaga as taxas.
+    await shop.owner.call("PUT", "/merchant/store", storeInput());
+    expect((await shop.owner.call("GET", "/merchant/store")).body.store.neighborhoodFees).toEqual([{ name: "São Francisco", fee: 300 }]);
+  });
+
+  it("quadro informa os tempos do alerta de atraso e guarda os limites da loja", async () => {
+    const shop = await openStore();
+    const ana = await customerWithAddress();
+    const { id } = (await ana.call("POST", "/orders", orderInput(shop, ana.addressId))).body.order;
+    const board = async () => (await shop.owner.call("GET", "/merchant/orders")).body;
+    expect(await board()).toMatchObject({ lateLimits: { kitchen: 25, ready: 10, route: 30 }, orders: [{ acceptedAt: null }] });
+    for (const to of ["ACCEPTED", "PREPARING"]) await shop.owner.call("POST", `/merchant/orders/${id}/status`, { to });
+    const [o] = (await board()).orders;
+    expect(Date.parse(o.stageSince)).toBeGreaterThan(Date.parse(o.acceptedAt));
+    const limits = { kitchen: 15, ready: 5, route: 20 };
+    expect((await shop.owner.call("PUT", "/merchant/store/late-limits", { ...limits, ready: 0 })).status).toBe(400);
+    await shop.owner.call("PUT", "/merchant/store/late-limits", limits);
+    expect((await board()).lateLimits).toEqual(limits);
   });
 
   it("loja só aparece e abre depois da aprovação; bloquear fecha e esconde", async () => {
