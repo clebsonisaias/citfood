@@ -1,12 +1,13 @@
 "use client";
 import { useId, useState } from "react";
-import { formatBRL, parseBRL, toBRLInput, type ProductInputForm } from "@citfood/shared";
+import { formatBRL, parseBRL, toBRLInput, type MealGroup, type ProductInputForm } from "@citfood/shared";
 import { IconPlus } from "@/components/icons";
 import { Button, Dialog, EmptyState, ErrorNote, Field, SelectField } from "@/components/ui";
-import { api, type MenuCategory, type MenuProduct } from "@/lib/api";
+import { api, type MerchantCategory, type MerchantProduct } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
+import { MealRulesFields, readRules, toRulesForm } from "./meal-rules";
 
-interface OptionForm {
+export interface OptionForm {
   key: string;
   id?: string;
   name: string;
@@ -20,15 +21,15 @@ interface GroupForm {
   max: string;
   options: OptionForm[];
 }
-const newOption = (): OptionForm => ({ key: crypto.randomUUID(), name: "", price: "0,00" });
+export const newOption = (): OptionForm => ({ key: crypto.randomUUID(), name: "", price: "0,00" });
 const newGroup = (): GroupForm => ({ key: crypto.randomUUID(), name: "", min: "0", max: "1", options: [newOption()] });
 
 type Editing =
-  | { kind: "category"; category?: MenuCategory }
-  | { kind: "product"; categoryId: string; product?: MenuProduct }
+  | { kind: "category"; category?: MerchantCategory }
+  | { kind: "product"; categoryId: string; product?: MerchantProduct }
   | { kind: "delete"; what: string; path: string };
 
-export function MenuEditor({ menu, reload }: { menu: MenuCategory[]; reload: () => Promise<void> }) {
+export function MenuEditor({ menu, mealGroups, reload }: { menu: MerchantCategory[]; mealGroups: MealGroup[]; reload: () => Promise<void> }) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const { busy, error, run } = useAction();
   const close = () => setEditing(null);
@@ -78,6 +79,7 @@ export function MenuEditor({ menu, reload }: { menu: MenuCategory[]; reload: () 
                     <p className={`font-medium ${p.available ? "" : "text-muted"}`}>{p.name}</p>
                     <p className="text-sm text-muted">
                       {formatBRL(p.price)}
+                      {p.mealRules.length > 0 && " · Marmita com o cardápio do dia"}
                       {p.optionGroups.length > 0 && ` · ${p.optionGroups.map((g) => g.name).join(", ")}`}
                     </p>
                   </div>
@@ -110,18 +112,18 @@ export function MenuEditor({ menu, reload }: { menu: MenuCategory[]; reload: () 
         </section>
       ))}
       {editing?.kind === "category" && <CategoryDialog category={editing.category} onClose={close} onDone={done} />}
-      {editing?.kind === "product" && <ProductDialog menu={menu} categoryId={editing.categoryId} product={editing.product} onClose={close} onDone={done} />}
+      {editing?.kind === "product" && <ProductDialog menu={menu} mealGroups={mealGroups} categoryId={editing.categoryId} product={editing.product} onClose={close} onDone={done} />}
       {editing?.kind === "delete" && <DeleteDialog what={editing.what} path={editing.path} onClose={close} onDone={done} />}
     </div>
   );
 }
 
-interface DialogProps {
+export interface DialogProps {
   onClose: () => void;
   onDone: () => Promise<void>;
 }
 
-function DeleteDialog({ what, path, onClose, onDone }: DialogProps & { what: string; path: string }) {
+export function DeleteDialog({ what, path, onClose, onDone }: DialogProps & { what: string; path: string }) {
   const { busy, error, run } = useAction();
   return (
     <Dialog title={`Apagar ${what}?`} onClose={onClose}>
@@ -145,7 +147,7 @@ function DeleteDialog({ what, path, onClose, onDone }: DialogProps & { what: str
   );
 }
 
-function CategoryDialog({ category, onClose, onDone }: DialogProps & { category?: MenuCategory }) {
+function CategoryDialog({ category, onClose, onDone }: DialogProps & { category?: MerchantCategory }) {
   const [name, setName] = useState(category?.name ?? "");
   const { busy, error, run } = useAction();
   return (
@@ -170,7 +172,7 @@ function CategoryDialog({ category, onClose, onDone }: DialogProps & { category?
   );
 }
 
-function ProductDialog({ menu, categoryId, product, onClose, onDone }: DialogProps & { menu: MenuCategory[]; categoryId: string; product?: MenuProduct }) {
+function ProductDialog({ menu, mealGroups, categoryId, product, onClose, onDone }: DialogProps & { menu: MerchantCategory[]; mealGroups: MealGroup[]; categoryId: string; product?: MerchantProduct }) {
   const descriptionId = useId();
   const [name, setName] = useState(product?.name ?? "");
   const [description, setDescription] = useState(product?.description ?? "");
@@ -187,6 +189,7 @@ function ProductDialog({ menu, categoryId, product, onClose, onDone }: DialogPro
         options: g.options.map((o) => ({ key: o.id, id: o.id, name: o.name, price: toBRLInput(o.price) })),
       })) ?? [],
   );
+  const [rules, setRules] = useState(() => toRulesForm(product?.mealRules ?? []));
   const { busy, error, setError, run } = useAction();
 
   const patchGroup = (key: string, patch: Partial<GroupForm>) => setGroups((gs) => gs.map((g) => (g.key === key ? { ...g, ...patch } : g)));
@@ -211,10 +214,12 @@ function ProductDialog({ menu, categoryId, product, onClose, onDone }: DialogPro
       }
       optionGroups.push({ id: g.id, name: g.name, min, max, options });
     }
+    const mealRules = readRules(rules, mealGroups);
+    if (typeof mealRules === "string") return setError(mealRules);
     void run(async () => {
       await api(product ? `/merchant/products/${product.id}` : "/merchant/products", {
         method: product ? "PUT" : "POST",
-        body: { categoryId: category, name, description, price: cents, optionGroups },
+        body: { categoryId: category, name, description, price: cents, optionGroups, mealRules },
       });
       await onDone();
     });
@@ -247,6 +252,8 @@ function ProductDialog({ menu, categoryId, product, onClose, onDone }: DialogPro
             ))}
           </SelectField>
         </div>
+
+        <MealRulesFields groups={mealGroups} value={rules} onChange={setRules} />
 
         {groups.map((g) => (
           <fieldset key={g.key} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-line p-4">

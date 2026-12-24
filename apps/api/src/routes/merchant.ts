@@ -1,7 +1,17 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { and, asc, eq, gt, inArray, notInArray, or } from "drizzle-orm";
-import { menuCategories, orderEvents, orders, products, stores, transitionOrder, type Database } from "@citfood/db";
+import {
+  dailyMenus,
+  mealGroups,
+  menuCategories,
+  orderEvents,
+  orders,
+  products,
+  stores,
+  transitionOrder,
+  type Database,
+} from "@citfood/db";
 import {
   DEFAULT_LATE_LIMITS,
   categoryInputSchema,
@@ -9,15 +19,21 @@ import {
   manualOpen,
   neighborhoodFeesSchema,
   openStatus,
+  dailyMenuInputSchema,
+  mealGroupInputSchema,
   productInputSchema,
   slugify,
   storeHoursSchema,
   storeInputSchema,
   transitionSchema,
+  resolveMeal,
+  type MealRule,
+  type MenuOption,
   type OptionGroup,
   type ProductInput,
   type StoreInput,
 } from "@citfood/shared";
+import { dailyMenuEditor, dailyMenuOf, editableDays, mealGroupsOf } from "../services/daily-menu.js";
 import type { Geocoder } from "../services/geocoder.js";
 import { HttpError, parse, parseId, resolveCoords } from "../services/http.js";
 import type { StoreRow } from "../services/quote.js";
@@ -26,17 +42,19 @@ import { FINISHED, orderView, withItems } from "./orders.js";
 
 const MAX_CATEGORIES = 40;
 const MAX_PRODUCTS = 400;
+const MAX_MEAL_GROUPS = 20;
 
 const ownStoreView = ({ ownerId: _o, lastOrderNumber: _n, lat: _la, lng: _ln, ...s }: StoreRow) => ({
   ...s,
   isOpen: s.status === "active" && openStatus(s).open,
 });
 
+const keep = (id: string | undefined, known: Set<string>) => (id && known.delete(id) ? id : randomUUID());
+
 /** Mantém o id de grupos e opções que já existiam no item, para não invalidar sacolas abertas. */
 function assignOptionIds(input: ProductInput["optionGroups"], current: OptionGroup[]): OptionGroup[] {
   const groupIds = new Set(current.map((g) => g.id));
   const optionIds = new Set(current.flatMap((g) => g.options.map((o) => o.id)));
-  const keep = (id: string | undefined, known: Set<string>) => (id && known.delete(id) ? id : randomUUID());
   return input.map((g) => ({
     ...g,
     id: keep(g.id, groupIds),
@@ -70,8 +88,9 @@ export async function merchantRoutes(app: FastifyInstance, opts: { db: Database;
 
   app.get("/merchant/store", owner, async (req) => {
     const [store] = await db.select().from(stores).where(eq(stores.ownerId, req.user!.id));
-    if (!store) return { store: null, menu: [] };
-    return { store: ownStoreView(store), menu: await loadMenu(db, store.id) };
+    if (!store) return { store: null, menu: [], daily: null };
+    const [menu, daily] = await Promise.all([loadMenu(db, store.id), dailyMenuEditor(db, store)]);
+    return { store: ownStoreView(store), menu, daily };
   });
 
   app.post("/merchant/store", owner, async (req, reply) => {
@@ -111,6 +130,17 @@ export async function merchantRoutes(app: FastifyInstance, opts: { db: Database;
       throw new HttpError(409, "EMPTY_MENU");
   }
 
+  /** Loja só de marmita: abrir pelo botão exige o cardápio de hoje. Com horários, ela abre e as marmitas esperam. */
+  async function assertSomethingToSell(store: StoreRow) {
+    const items = await db
+      .select()
+      .from(products)
+      .where(and(eq(products.storeId, store.id), eq(products.available, true)));
+    if (items.some((p) => p.mealRules.length === 0)) return;
+    const { groups, itemIds } = await dailyMenuOf(db, store);
+    if (!items.some((p) => resolveMeal(p, groups, itemIds).available)) throw new HttpError(409, "NO_DAILY_MENU");
+  }
+
   /** Horários de funcionamento; `null` ou lista vazia volta para o botão. */
   app.put("/merchant/store/hours", merchant, async (req) => {
     const { hours } = parse(storeHoursSchema, req.body);
@@ -143,7 +173,10 @@ export async function merchantRoutes(app: FastifyInstance, opts: { db: Database;
     const open = req.body?.open;
     if (typeof open !== "boolean") throw new HttpError(400, "VALIDATION");
     const store = await ownStore(req);
-    if (open) await assertCanOpen(store);
+    if (open) {
+      await assertCanOpen(store);
+      await assertSomethingToSell(store);
+    }
     // A condição no status evita reabrir uma loja que o admin bloqueou neste instante.
     const [updated] = await db
       .update(stores)
@@ -193,14 +226,90 @@ export async function merchantRoutes(app: FastifyInstance, opts: { db: Database;
     return reply.code(204).send();
   });
 
+  // Cardápio do dia
+  const groupOf = async (storeId: string, rawId: string) => {
+    const [g] = await db
+      .select()
+      .from(mealGroups)
+      .where(and(eq(mealGroups.id, parseId(rawId)), eq(mealGroups.storeId, storeId)));
+    if (!g) throw new HttpError(404, "NOT_FOUND");
+    return g;
+  };
+  const withIds = (input: { id?: string; name: string; price: number }[], current: MenuOption[]): MenuOption[] => {
+    const known = new Set(current.map((o) => o.id));
+    return input.map((o) => ({ ...o, id: keep(o.id, known) }));
+  };
+
+  app.post("/merchant/meal-groups", owner, async (req, reply) => {
+    const { name, options } = parse(mealGroupInputSchema, req.body);
+    const store = await ownStore(req);
+    if ((await db.$count(mealGroups, eq(mealGroups.storeId, store.id))) >= MAX_MEAL_GROUPS)
+      throw new HttpError(409, "MENU_LIMIT");
+    const [g] = await db
+      .insert(mealGroups)
+      .values({ storeId: store.id, name, options: withIds(options, []) })
+      .returning({ id: mealGroups.id, name: mealGroups.name, options: mealGroups.options });
+    return reply.code(201).send({ group: g });
+  });
+
+  app.put<{ Params: { id: string } }>("/merchant/meal-groups/:id", owner, async (req) => {
+    const { name, options } = parse(mealGroupInputSchema, req.body);
+    const store = await ownStore(req);
+    const g = await groupOf(store.id, req.params.id);
+    const group = { id: g.id, name, options: withIds(options, g.options) };
+    await db.update(mealGroups).set({ name, options: group.options }).where(eq(mealGroups.id, g.id));
+    return { group };
+  });
+
+  app.delete<{ Params: { id: string } }>("/merchant/meal-groups/:id", owner, async (req, reply) => {
+    const store = await ownStore(req);
+    const g = await groupOf(store.id, req.params.id);
+    const items = await db.select({ mealRules: products.mealRules }).from(products).where(eq(products.storeId, store.id));
+    if (items.some((p) => p.mealRules.some((r) => r.groupId === g.id))) throw new HttpError(409, "MEAL_GROUP_IN_USE");
+    await db.delete(mealGroups).where(eq(mealGroups.id, g.id));
+    return reply.code(204).send();
+  });
+
+  /** Publica o cardápio inteiro de um dia de uma vez. Lista vazia tira o cardápio do ar. */
+  app.put<{ Params: { day: string } }>("/merchant/daily-menu/:day", owner, async (req) => {
+    const input = parse(dailyMenuInputSchema, req.body);
+    const store = await ownStore(req);
+    const { day } = req.params;
+    if (!editableDays(store).includes(day)) throw new HttpError(409, "DAY_NOT_EDITABLE");
+    const groups = await mealGroupsOf(db, store.id);
+    const wanted = new Set(input.itemIds);
+    // Itens apagados em outra tela saem da lista em silêncio.
+    const itemIds = groups.flatMap((g) => g.options.map((o) => o.id)).filter((id) => wanted.has(id));
+    if (itemIds.length === 0)
+      await db.delete(dailyMenus).where(and(eq(dailyMenus.storeId, store.id), eq(dailyMenus.day, day)));
+    else
+      await db
+        .insert(dailyMenus)
+        .values({ storeId: store.id, day, itemIds })
+        .onConflictDoUpdate({ target: [dailyMenus.storeId, dailyMenus.day], set: { itemIds, updatedAt: new Date() } });
+    return { day, itemIds };
+  });
+
+  /** A marmita só pode citar grupos da própria loja; itens que não existem mais saem das exceções. */
+  async function ownMealRules(storeId: string, rules: MealRule[]): Promise<MealRule[]> {
+    if (rules.length === 0) return rules;
+    const groups = await mealGroupsOf(db, storeId);
+    return rules.map((r) => {
+      const group = groups.find((g) => g.id === r.groupId);
+      if (!group) throw new HttpError(409, "MEAL_GROUP_NOT_FOUND");
+      return { ...r, excluded: r.excluded.filter((id) => group.options.some((o) => o.id === id)) };
+    });
+  }
+
   app.post("/merchant/products", owner, async (req, reply) => {
     const input = parse(productInputSchema, req.body);
     const store = await ownStore(req);
     await categoryOf(store.id, input.categoryId);
     if ((await db.$count(products, eq(products.storeId, store.id))) >= MAX_PRODUCTS) throw new HttpError(409, "MENU_LIMIT");
+    const mealRules = await ownMealRules(store.id, input.mealRules);
     const [p] = await db
       .insert(products)
-      .values({ ...input, optionGroups: assignOptionIds(input.optionGroups, []), storeId: store.id })
+      .values({ ...input, mealRules, optionGroups: assignOptionIds(input.optionGroups, []), storeId: store.id })
       .returning({ id: products.id });
     return reply.code(201).send({ product: p });
   });
@@ -219,9 +328,10 @@ export async function merchantRoutes(app: FastifyInstance, opts: { db: Database;
     const input = parse(productInputSchema, req.body);
     const p = await productOf(req, req.params.id);
     await categoryOf(p.storeId, input.categoryId);
+    const mealRules = await ownMealRules(p.storeId, input.mealRules);
     await db
       .update(products)
-      .set({ ...input, optionGroups: assignOptionIds(input.optionGroups, p.optionGroups), updatedAt: new Date() })
+      .set({ ...input, mealRules, optionGroups: assignOptionIds(input.optionGroups, p.optionGroups), updatedAt: new Date() })
       .where(eq(products.id, p.id));
     return { product: { id: p.id } };
   });

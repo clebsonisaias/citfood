@@ -6,10 +6,12 @@ import {
   neighborhoodFee,
   openStatus,
   priceCart,
+  resolveMeal,
   quoteDeliveryFee,
   type CartLine,
   type DeliveryQuote,
 } from "@citfood/shared";
+import { dailyMenuOf } from "./daily-menu.js";
 import { HttpError } from "./http.js";
 
 export type StoreRow = typeof stores.$inferSelect;
@@ -43,9 +45,11 @@ export async function quoteOrder(db: Database | Tx, store: StoreRow | undefined,
     .select()
     .from(products)
     .where(and(eq(products.storeId, store.id), inArray(products.id, items.map((i) => i.productId))));
+  const daily = rows.some((p) => p.mealRules.length) ? await dailyMenuOf(db, store) : null;
+  const menu = daily ? rows.map((p) => resolveMeal(p, daily.groups, daily.itemIds)) : rows;
   let cart;
   try {
-    cart = priceCart(items, new Map(rows.map((p) => [p.id, p])));
+    cart = priceCart(items, new Map(menu.map((p) => [p.id, p])));
   } catch (e) {
     if (e instanceof CartError) throw new HttpError(409, e.code, { productId: e.productId });
     throw e;

@@ -3,6 +3,8 @@ import type {
   AddressSnapshot,
   DeliveryQuote,
   LateLimits,
+  MealGroup,
+  MealRule,
   MenuOption,
   NeighborhoodFee,
   OptionGroup,
@@ -49,7 +51,7 @@ const MESSAGES: Record<string, string> = {
   FORBIDDEN: "Sua conta não tem acesso a esta área.",
   STORE_CLOSED: "Este restaurante está fechado agora. Sua sacola fica guardada para quando ele abrir.",
   STORE_NOT_FOUND: "Este restaurante não está disponível no momento.",
-  PRODUCT_UNAVAILABLE: "Um item da sacola acabou. Remova-o para continuar.",
+  PRODUCT_UNAVAILABLE: "Um item da sacola acabou ou não sai hoje. Remova-o para continuar.",
   OPTIONS_INVALID: "As opções de um item mudaram. Remova-o e adicione de novo.",
   OUT_OF_RANGE: "Este restaurante não entrega no endereço escolhido. Tente outro endereço.",
   PRICE_CHANGED: "Os preços mudaram enquanto você escolhia. Confira o novo total e confirme.",
@@ -61,6 +63,10 @@ const MESSAGES: Record<string, string> = {
   STORE_EXISTS: "Sua conta já tem um restaurante cadastrado.",
   STORE_NOT_ACTIVE: "O restaurante ainda não foi aprovado pela CITmax.",
   EMPTY_MENU: "Cadastre ao menos um item disponível no cardápio antes de abrir.",
+  NO_DAILY_MENU: "Publique o cardápio de hoje na aba Marmita do dia antes de abrir.",
+  MEAL_GROUP_IN_USE: "Há marmitas que levam este grupo. Tire o grupo delas antes de apagar.",
+  MEAL_GROUP_NOT_FOUND: "Um grupo da marmita foi apagado. Recarregue a página e tente de novo.",
+  DAY_NOT_EDITABLE: "Este dia já passou. Recarregue a página para ver os dias certos.",
   DOCUMENT_LOCKED: "O CNPJ ou CPF não pode mudar depois da aprovação. Fale com a CITmax.",
   CATEGORY_NOT_EMPTY: "Mova ou apague os itens desta categoria antes de apagá-la.",
   MENU_LIMIT: "O cardápio chegou ao limite de itens.",
@@ -107,11 +113,25 @@ export interface MenuProduct {
   price: number;
   available: boolean;
   optionGroups: OptionGroup[];
+  /** Marmita: as opções são as comidas de hoje. */
+  isMeal?: boolean;
 }
 export interface MenuCategory {
   id: string;
   name: string;
   products: MenuProduct[];
+}
+export interface MerchantProduct extends MenuProduct {
+  mealRules: MealRule[];
+}
+export interface MerchantCategory extends MenuCategory {
+  products: MerchantProduct[];
+}
+export interface DailyMenu {
+  groups: MealGroup[];
+  /** Hoje e os próximos dias; lista vazia = sem cardápio. */
+  days: { day: string; itemIds: string[] }[];
+  previous: { day: string; itemIds: string[] } | null;
 }
 export interface SavedAddress extends AddressSnapshot {
   id: string;

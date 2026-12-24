@@ -12,6 +12,7 @@
 - 21/12/2026: revisão de UI (skills de UX): ícones nas categorias e na barra inferior (texto saiu de 11px para 12px, aba ativa marcada), endereço com ícone e seta, busca com rótulo e fonte de 16px (sem zoom no iPhone), estado vazio com ação “Cadastrar meu restaurante”, formulário de entrar com validação ao sair do campo e foco no primeiro erro, tela de sucesso com próximo passo, botão “Voltar”, “Tentar de novo” na página offline e “Em breve” no lugar de “Próxima entrega” nos painéis.
 
 ### Adicionado
+- 24/12/2026: marmita montada pelo cliente com o cardápio do dia: grupos de comida, publicação por dia (com repetição do anterior), limites e exceções por marmita, preço a mais por comida e “Na marmita de hoje” na página da loja (migração `0003_cardapio_do_dia`).
 - 24/12/2026: primeiro pedido em dinheiro, de ponta a ponta:
   - Parceiro: cadastro do restaurante, cardápio com adicionais, taxa por distância, pedido mínimo, botão de abrir e fechar, quadro de pedidos em tempo real com alerta sonoro.
   - Cliente: lista de restaurantes, cardápio, sacola, endereços (CEP ou GPS), troco, acompanhamento e histórico de pedidos.

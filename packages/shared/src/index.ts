@@ -6,6 +6,7 @@ export * from "./schemas.js";
 export * from "./document.js";
 export * from "./catalog.js";
 export * from "./pricing.js";
+export * from "./meal.js";
 export * from "./order-schemas.js";
 export * from "./schedule.js";
 export * from "./lateness.js";

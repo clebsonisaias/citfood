@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Panel, Tabs } from "@/components/panel";
 import { Button, ErrorNote, Skeleton } from "@/components/ui";
-import { api, type MenuCategory, type OwnStore } from "@/lib/api";
+import { api, type DailyMenu, type MerchantCategory, type OwnStore } from "@/lib/api";
+import { DailyMenuEditor } from "./daily-menu";
 import { HoursForm } from "./hours-form";
 import { MenuEditor } from "./menu-editor";
 import { NeighborhoodsForm } from "./neighborhoods-form";
@@ -11,7 +12,8 @@ import { StoreForm } from "./store-form";
 
 interface Data {
   store: OwnStore | null;
-  menu: MenuCategory[];
+  menu: MerchantCategory[];
+  daily: DailyMenu | null;
 }
 
 export function MerchantClient() {
@@ -25,7 +27,7 @@ export function MerchantClient() {
 function Dashboard() {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [tab, setTab] = useState<"orders" | "menu" | "hours" | "store" | null>(null);
+  const [tab, setTab] = useState<"orders" | "menu" | "daily" | "hours" | "store" | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -48,8 +50,8 @@ function Dashboard() {
       <Skeleton />
     );
 
-  const { store, menu } = data;
-  if (!store)
+  const { store, menu, daily } = data;
+  if (!store || !daily)
     return (
       <div className="mx-auto max-w-xl">
         <h2 className="text-2xl font-semibold">Cadastre seu restaurante</h2>
@@ -79,6 +81,7 @@ function Dashboard() {
         tabs={[
           ...(store.status !== "pending" ? [{ id: "orders" as const, label: "Pedidos" }] : []),
           { id: "menu", label: "Cardápio" },
+          { id: "daily", label: "Marmita do dia" },
           { id: "hours", label: "Horários" },
           { id: "store", label: "Dados e entrega" },
         ]}
@@ -89,7 +92,8 @@ function Dashboard() {
           <OrderBoard canOpen={active} storeName={store.name} />
         </div>
       )}
-      {current === "menu" && <MenuEditor menu={menu} reload={load} />}
+      {current === "menu" && <MenuEditor menu={menu} mealGroups={daily.groups} reload={load} />}
+      {current === "daily" && <DailyMenuEditor daily={daily} menu={menu} reload={load} />}
       {current === "hours" && <HoursForm store={store} onSaved={load} />}
       {current === "store" && (
         <div className="flex max-w-xl flex-col gap-8">
