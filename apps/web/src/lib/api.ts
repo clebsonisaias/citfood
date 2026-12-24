@@ -9,8 +9,10 @@ import type {
   NeighborhoodFee,
   OptionGroup,
   OrderStatus,
+  Portions,
   PricedLine,
   PublicUser,
+  Scheduling,
   Shift,
   StoreStatus,
 } from "@citfood/shared";
@@ -78,6 +80,21 @@ const MESSAGES: Record<string, string> = {
   DOCUMENT_LOCKED: "O CNPJ ou CPF não pode mudar depois da aprovação. Fale com a CITmax.",
   CATEGORY_NOT_EMPTY: "Mova ou apague os itens desta categoria antes de apagá-la.",
   MENU_LIMIT: "O cardápio chegou ao limite de itens.",
+  SLOT_UNAVAILABLE: "Este horário não aceita mais pedidos. Escolha outro horário ou outro dia.",
+  DAY_UNAVAILABLE: "Este dia não está mais disponível para agendar. Escolha outro.",
+  SCHEDULE_NEEDS_MEAL: "Para agendar, inclua ao menos uma marmita. Outros itens podem ir junto.",
+  PLAN_OFF: "Este restaurante não vende mais o plano semanal.",
+  PLAN_ACTIVE: "Você já tem um plano em andamento neste restaurante. Ele está em Meus pedidos.",
+  PLAN_NOT_FOUND: "Não achamos este plano na sua conta.",
+  PLAN_DAY_INVALID: "Este dia não faz parte do plano, ou o plano foi encerrado.",
+  PLAN_DAY_USED: "A marmita deste dia do plano já foi pedida.",
+  PLAN_ONE_PER_DAY: "O plano leva uma marmita por dia. Para pedir outra igual, faça um pedido à parte.",
+  GROUPS_OFF: "Este restaurante não aceita pedido de empresa no momento.",
+  GROUP_NOT_FOUND: "Não achamos este pedido. Confira o link com quem enviou.",
+  GROUP_CLOSED: "Este pedido já foi fechado e não aceita mais mudanças.",
+  GROUP_FULL: "Este pedido chegou ao limite de marmitas.",
+  GROUP_EMPTY: "Ninguém incluiu marmita ainda.",
+  TOO_MANY_GROUPS: "Você já tem 3 pedidos de empresa abertos. Envie ou cancele um deles.",
   INVALID_TRANSITION: "Este pedido já mudou de situação. Atualizamos a tela.",
   FST_ERR_RATE_LIMIT: "Muitas tentativas seguidas. Espere um minuto e tente de novo.",
 };
@@ -85,6 +102,10 @@ const MESSAGES: Record<string, string> = {
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.code === "BELOW_MINIMUM") return `O pedido mínimo é ${formatBRL(Number(e.details.minOrder))}, sem contar a entrega.`;
+    if (e.code === "PORTIONS_LEFT") {
+      const n = Number(e.details.left);
+      return `${n === 1 ? "Resta só 1 porção" : `Restam só ${n} porções`} de ${String(e.details.name)}. Diminua a quantidade ou troque a escolha.`;
+    }
     if (e.code === "VALIDATION") {
       const issues = e.details.issues as { message?: string }[] | undefined;
       return issues?.[0]?.message ? `Confira os campos: ${issues[0].message}.` : "Confira os campos e tente de novo.";
@@ -110,6 +131,8 @@ export interface PublicStore {
   hours: Shift[] | null;
   minOrder: number;
   etaMinutes: number;
+  /** Aceita marmita agendada, mesmo fechada agora. */
+  schedules: boolean;
   feeFrom: number;
   delivery: DeliveryQuote | null;
 }
@@ -137,9 +160,80 @@ export interface MerchantCategory extends MenuCategory {
 }
 export interface DailyMenu {
   groups: MealGroup[];
-  /** Hoje e os próximos dias; lista vazia = sem cardápio. */
-  days: { day: string; itemIds: string[] }[];
-  previous: { day: string; itemIds: string[] } | null;
+  /** Hoje e os próximos dias; lista vazia = sem cardápio. `portions` é o total do dia; `sold`, o que já saiu. */
+  days: { day: string; itemIds: string[]; portions: Portions; sold: Portions }[];
+  previous: { day: string; itemIds: string[]; portions: Portions } | null;
+}
+/** O que o cliente pode agendar numa loja. */
+export interface StoreSchedule {
+  days: { day: string; slots: string[] }[];
+  minutes: number[];
+  leadMinutes: number;
+  groups: boolean;
+  planDiscount: number | null;
+  planDays: string[];
+}
+export interface StorePage {
+  store: PublicStore;
+  menu: MenuCategory[];
+  /** Comidas do dia na marmita: vazio = ainda não publicado; null = loja sem marmita. */
+  today: { name: string; items: string[] }[] | null;
+  /** Porções das comidas que estão acabando, por id da opção. */
+  left: Record<string, number>;
+  schedule: StoreSchedule | null;
+}
+export interface PlanView {
+  id: string;
+  productId: string | null;
+  productName: string;
+  unitPrice: number;
+  fullPrice: number;
+  minute: number;
+  active: boolean;
+  ended: boolean;
+  store: { id: string; slug: string; name: string; state: string };
+  days: {
+    day: string;
+    state: "ordered" | "open" | "waiting" | "missed" | "ended";
+    order: { id: string; number: number; status: OrderStatus } | null;
+    slots: string[];
+  }[];
+}
+export interface GroupEntryView {
+  id: string;
+  name: string;
+  productName: string;
+  optionNames: string[];
+  quantity: number;
+  notes: string | null;
+  total: number;
+  /** Código do motivo de a marmita não poder mais ir. */
+  problem: string | null;
+  mine: boolean;
+}
+export interface GroupView {
+  title: string;
+  status: "open" | "sent" | "cancelled";
+  scheduledFor: string;
+  menuDay: string;
+  deadline: string;
+  acceptsEntries: boolean;
+  isOrganizer: boolean;
+  orderId: string | null;
+  count: number;
+  store: { id: string; slug: string; name: string; state: string };
+  entries: GroupEntryView[];
+}
+/** Resumo do que preparar num dia. */
+export interface Agenda {
+  day: string;
+  state: string;
+  days: { day: string; orders: number }[];
+  items: { name: string; quantity: number }[];
+  foods: { group: string; items: { name: string; quantity: number }[] }[];
+  slots: { scheduledFor: string | null; orders: number; items: number }[];
+  plansWaiting: number;
+  plans: { id: string; customerName: string; customerPhone: string | null; productName: string; days: string[]; made: string[] }[];
 }
 export interface SavedAddress extends AddressSnapshot {
   id: string;
@@ -151,6 +245,8 @@ export interface OrderItemView {
   total: number;
   options: PricedLine["options"];
   notes: string | null;
+  /** De quem é a marmita, em pedido de empresa. */
+  person: string | null;
 }
 export interface OrderView {
   id: string;
@@ -168,6 +264,10 @@ export interface OrderView {
   changeFor: number | null;
   etaMinutes: number;
   respondBy: string;
+  /** Início da janela de entrega; null = o quanto antes. */
+  scheduledFor: string | null;
+  planId: string | null;
+  groupName: string | null;
   cancelReason: string | null;
   createdAt: string;
   items: OrderItemView[];
@@ -206,6 +306,7 @@ export interface OwnStore extends AddressSnapshot {
   maxKm: number;
   hours: Shift[] | null;
   neighborhoodFees: NeighborhoodFee[];
+  scheduling: Scheduling | null;
   commissionBps: number;
   updatedAt: string;
 }

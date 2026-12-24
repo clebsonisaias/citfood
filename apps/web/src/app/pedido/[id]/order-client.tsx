@@ -6,9 +6,10 @@ import { OrderItems, OrderTotals } from "@/components/order-summary";
 import { Button, ErrorNote, PageHeader, SignInPrompt, Skeleton, buttonClass } from "@/components/ui";
 import { ApiError, api, type OrderView } from "@/lib/api";
 import { useAction, useLive } from "@/lib/hooks";
-import { FAILED, STATUS_LABEL, formatPhone, formatTime } from "@/lib/order-text";
+import { FAILED, STATUS_LABEL, deliveryText, formatDateTime, formatPhone, formatTime } from "@/lib/order-text";
 
 interface Tracked extends OrderView {
+  canCancel: boolean;
   store: { name: string; slug: string; phone: string };
   events: { to: OrderStatus; createdAt: string }[];
 }
@@ -55,11 +56,18 @@ export function OrderClient({ id }: { id: string }) {
             {failed
               ? (o.cancelReason ?? "Este pedido não será entregue.")
               : o.status === "PLACED"
-                ? "O restaurante tem até 8 minutos para responder."
+                ? o.scheduledFor
+                  ? `O restaurante responde até ${formatDateTime(o.respondBy)}.`
+                  : "O restaurante tem até 8 minutos para responder."
                 : done
                   ? "Bom apetite!"
-                  : `Previsão de entrega: cerca de ${o.etaMinutes} min depois do aceite.`}
+                  : o.scheduledFor
+                    ? o.canCancel
+                      ? `Você pode cancelar até ${formatDateTime(o.respondBy)}.`
+                      : "Seu horário está reservado."
+                    : `Previsão de entrega: cerca de ${o.etaMinutes} min depois do aceite.`}
           </p>
+          {!failed && !done && o.scheduledFor && <p className="font-semibold first-letter:uppercase">{deliveryText(o)}</p>}
           {failed && <p className="text-sm text-white/80">Nada foi cobrado.</p>}
         </section>
         {!!error && <ErrorNote error="Sem conexão. A tela atualiza sozinha quando a internet voltar." />}
@@ -82,7 +90,7 @@ export function OrderClient({ id }: { id: string }) {
         )}
 
         <section className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-4">
-          <h2 className="font-semibold">Resumo</h2>
+          <h2 className="font-semibold">{o.groupName ? `Pedido de empresa: ${o.groupName}` : "Resumo"}</h2>
           <OrderItems order={o} />
           <OrderTotals order={o} />
           <p className="text-sm text-muted">{formatAddress(o.address)}</p>
@@ -92,7 +100,7 @@ export function OrderClient({ id }: { id: string }) {
         <a href={`tel:${o.store.phone}`} className={buttonClass("secondary")}>
           Ligar para o restaurante {formatPhone(o.store.phone)}
         </a>
-        {o.status === "PLACED" && (
+        {o.canCancel && (
           <Button
             variant="danger"
             busy={action.busy}
@@ -108,6 +116,11 @@ export function OrderClient({ id }: { id: string }) {
           >
             Cancelar pedido
           </Button>
+        )}
+        {o.planId && (
+          <Link href={`/plano/${o.planId}`} className={buttonClass("secondary")}>
+            Ver plano semanal
+          </Link>
         )}
         {done && (
           <Link href={`/loja/${o.store.slug}`} className={buttonClass()}>

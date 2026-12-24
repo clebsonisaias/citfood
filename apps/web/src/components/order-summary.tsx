@@ -7,6 +7,7 @@ export function OrderItems({ order }: { order: OrderView }) {
       {order.items.map((i, n) => (
         <li key={n} className="flex justify-between gap-3">
           <span className="min-w-0">
+            {i.person && <span className="block font-semibold text-teal-deep">{i.person}</span>}
             <span className="font-semibold">
               {i.quantity}× {i.name}
             </span>

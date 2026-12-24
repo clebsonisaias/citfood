@@ -40,6 +40,34 @@ function acquireSocket() {
   };
 }
 
+/** Busca `path` e repete a cada `everyMs`, para telas abertas sem conta, que não recebem avisos em tempo real. */
+export function usePolling<T>(path: string | null, everyMs: number) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const latest = useRef(0);
+  const reload = useCallback(async () => {
+    if (!path) return;
+    const turn = ++latest.current;
+    try {
+      const next = await api<T>(path);
+      if (turn !== latest.current) return;
+      setData(next);
+      setError(null);
+    } catch (e) {
+      if (turn === latest.current) setError(e);
+    }
+  }, [path]);
+  useEffect(() => {
+    void reload();
+    const timer = setInterval(() => document.visibilityState === "visible" && void reload(), everyMs);
+    return () => {
+      latest.current++;
+      clearInterval(timer);
+    };
+  }, [reload, everyMs]);
+  return { data, error, reload };
+}
+
 /**
  * Busca `path` e mantém atualizado: na hora quando chega aviso de pedido, ao voltar para a tela e,
  * como garantia se o aviso falhar, a cada `everyMs`.

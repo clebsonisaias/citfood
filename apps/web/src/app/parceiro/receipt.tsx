@@ -2,7 +2,7 @@
 import { createPortal } from "react-dom";
 import { formatAddress, formatBRL } from "@citfood/shared";
 import type { OrderView } from "@/lib/api";
-import { formatDateTime, formatKm, formatPhone } from "@/lib/order-text";
+import { deliveryText, formatDateTime, formatKm, formatPhone } from "@/lib/order-text";
 
 /** Recibo para impressora térmica. Existe só durante a impressão e fica fora da tela. */
 export function Receipt({ order: o, storeName, paper }: { order: OrderView; storeName: string; paper: 80 | 58 }) {
@@ -15,10 +15,13 @@ export function Receipt({ order: o, storeName, paper }: { order: OrderView; stor
       <p className="text-center font-bold">{storeName}</p>
       <p className="text-center text-[22px] font-bold">Pedido nº {o.number}</p>
       <p className="text-center">{formatDateTime(o.createdAt)}</p>
+      {o.scheduledFor && <p className="mt-1 border-2 border-black p-1 text-center text-[14px] font-bold">ENTREGAR: {deliveryText(o)}</p>}
+      {o.groupName && <p className="mt-1 text-center text-[14px] font-bold">Empresa: {o.groupName}</p>}
       <hr className={rule} />
       <ul className="flex flex-col gap-1.5">
         {o.items.map((i, n) => (
           <li key={n} className="break-inside-avoid">
+            {i.person && <p className="text-[16px] font-bold uppercase">{i.person}</p>}
             <p className={`${row} text-[14px] font-bold`}>
               <span className="min-w-0">
                 {i.quantity}× {i.name}

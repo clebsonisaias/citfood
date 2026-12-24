@@ -36,6 +36,7 @@ function StoreCard({ store: s }: { store: PublicStore }) {
       <span className="text-sm text-muted">
         {s.category} · {s.neighborhood}
       </span>
+      {!s.isOpen && s.schedules && <span className="text-sm font-medium text-teal-deep">Aceita marmita agendada</span>}
       {!s.isOpen && s.opensAt && <span className="text-sm font-medium">Abre {formatMoment(new Date(s.opensAt), new Date(), storeTimeZone(s.state))}</span>}
       <span className="text-sm text-muted">
         {far

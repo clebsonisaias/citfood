@@ -4,7 +4,8 @@ import { formatBRL } from "@citfood/shared";
 import { EmptyState, ErrorNote, PageHeader, SignInPrompt, Skeleton, buttonClass } from "@/components/ui";
 import { ApiError, type OrderView } from "@/lib/api";
 import { useLive } from "@/lib/hooks";
-import { STATUS_LABEL, formatDateTime } from "@/lib/order-text";
+import { STATUS_LABEL, deliveryText, formatDateTime } from "@/lib/order-text";
+import { Ongoing } from "./ongoing";
 
 export function OrdersClient() {
   const { data, error } = useLive<{ orders: (OrderView & { storeName: string })[] }>("/orders", 30_000);
@@ -18,6 +19,7 @@ export function OrdersClient() {
           <ErrorNote error={error} />
         )}
         {!data && !error && <Skeleton />}
+        {data && <Ongoing />}
         {data?.orders.length === 0 && (
           <EmptyState title="Você ainda não fez pedidos" text="Quando fizer, dá para acompanhar tudo por aqui.">
             <Link href="/" className={buttonClass()}>
@@ -32,6 +34,7 @@ export function OrdersClient() {
               <span className="tabular-nums">{formatBRL(o.total)}</span>
             </span>
             <span className="text-sm font-medium text-teal-deep">{STATUS_LABEL[o.status]}</span>
+            {o.scheduledFor && <span className="text-sm font-medium">Entrega: {deliveryText(o)}</span>}
             <span className="text-sm text-muted">
               Nº {o.number} · {formatDateTime(o.createdAt)} · {o.items.map((i) => `${i.quantity}× ${i.name}`).join(", ")}
             </span>

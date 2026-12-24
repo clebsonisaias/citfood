@@ -3,11 +3,13 @@ import { useCallback, useEffect, useState } from "react";
 import { Panel, Tabs } from "@/components/panel";
 import { Button, ErrorNote, Skeleton } from "@/components/ui";
 import { api, type DailyMenu, type MerchantCategory, type OwnStore } from "@/lib/api";
+import { AgendaView } from "./agenda";
 import { DailyMenuEditor } from "./daily-menu";
 import { HoursForm } from "./hours-form";
 import { MenuEditor } from "./menu-editor";
 import { NeighborhoodsForm } from "./neighborhoods-form";
 import { OrderBoard } from "./order-board";
+import { SchedulingForm } from "./scheduling-form";
 import { StoreForm } from "./store-form";
 
 interface Data {
@@ -27,7 +29,7 @@ export function MerchantClient() {
 function Dashboard({ isMerchant }: { isMerchant: boolean }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [tab, setTab] = useState<"orders" | "menu" | "daily" | "hours" | "store" | null>(null);
+  const [tab, setTab] = useState<"orders" | "agenda" | "menu" | "daily" | "hours" | "store" | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -84,7 +86,7 @@ function Dashboard({ isMerchant }: { isMerchant: boolean }) {
         value={current}
         onChange={setTab}
         tabs={[
-          ...(hasBoard ? [{ id: "orders" as const, label: "Pedidos" }] : []),
+          ...(hasBoard ? [{ id: "orders" as const, label: "Pedidos" }, { id: "agenda" as const, label: "Encomendas" }] : []),
           { id: "menu", label: "Cardápio" },
           { id: "daily", label: "Marmita do dia" },
           { id: "hours", label: "Horários" },
@@ -95,6 +97,12 @@ function Dashboard({ isMerchant }: { isMerchant: boolean }) {
       {hasBoard && (
         <div hidden={current !== "orders"}>
           <OrderBoard canOpen={active} storeName={store.name} />
+        </div>
+      )}
+      {current === "agenda" && (
+        <div className="flex flex-col gap-8">
+          <AgendaView />
+          <SchedulingForm store={store} onSaved={load} />
         </div>
       )}
       {current === "menu" && <MenuEditor menu={menu} mealGroups={daily.groups} reload={load} />}
