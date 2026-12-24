@@ -13,6 +13,8 @@ export const quoteInputSchema = z.object({
   storeId: z.uuid(),
   addressId: z.uuid(),
   items: z.array(cartLineSchema).min(1).max(50),
+  /** Usar o prêmio do cartão fidelidade, se houver um. */
+  useReward: z.boolean().default(false),
 });
 
 export const createOrderSchema = quoteInputSchema.extend({

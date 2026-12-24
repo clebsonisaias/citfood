@@ -41,6 +41,12 @@ export function Receipt({ order: o, storeName, paper }: { order: OrderView; stor
         <span>Entrega</span>
         <span>{formatBRL(o.deliveryFee)}</span>
       </p>
+      {o.discount > 0 && (
+        <p className={row}>
+          <span>Prêmio fidelidade</span>
+          <span>- {formatBRL(o.discount)}</span>
+        </p>
+      )}
       <p className={`${row} text-[16px] font-bold`}>
         <span>Total</span>
         <span>{formatBRL(o.total)}</span>

@@ -14,6 +14,9 @@ import { chosenAddress } from "@/lib/storage";
 interface Quote {
   subtotal: number;
   deliveryFee: number;
+  discount: number;
+  /** Prêmio de fidelidade disponível nesta loja. */
+  reward: { value: number } | null;
   total: number;
 }
 
@@ -29,6 +32,7 @@ export function CheckoutClient() {
   const [phone, setPhone] = useState("");
   const [needsChange, setNeedsChange] = useState(false);
   const [change, setChange] = useState("");
+  const [useReward, setUseReward] = useState(true);
   const [sent, setSent] = useState(false);
   const { busy, error, setError, run } = useAction();
 
@@ -58,11 +62,18 @@ export function CheckoutClient() {
         ? {
             storeId: cart.store.id,
             addressId: address.id,
+            useReward,
             items: cart.items.map((i) => ({ productId: i.productId, quantity: i.quantity, optionIds: i.optionIds, notes: i.notes || null })),
           }
         : null,
-    [cart, address],
+    [cart, address, useReward],
   );
+
+  // Continua na tela enquanto o novo total é calculado, senão a caixa pisca a cada toque.
+  const [reward, setReward] = useState<Quote["reward"]>(null);
+  useEffect(() => {
+    if (quote) setReward(quote.reward);
+  }, [quote]);
 
   const refreshQuote = useCallback(async () => {
     if (!request) return null;
@@ -194,12 +205,25 @@ export function CheckoutClient() {
             )}
           </section>
 
+          {reward && (
+            <label className="flex min-h-11 items-center gap-3 rounded-2xl bg-promo/15 p-4 text-sm font-semibold text-promo-ink">
+              <input type="checkbox" checked={useReward} onChange={(e) => setUseReward(e.target.checked)} className="h-5 w-5 flex-none accent-teal" />
+              Usar meu prêmio de fidelidade: até {formatBRL(reward.value)} de desconto nos itens
+            </label>
+          )}
+
           <section className={card} aria-label="Resumo de valores">
             <dl className="grid grid-cols-[1fr_auto] gap-y-1 text-sm">
               <dt>Itens</dt>
               <dd className="text-right tabular-nums">{formatBRL(quote?.subtotal ?? cartSubtotal(cart))}</dd>
               <dt>Entrega</dt>
               <dd className="text-right tabular-nums">{quote ? formatBRL(quote.deliveryFee) : "—"}</dd>
+              {!!quote?.discount && (
+                <>
+                  <dt>Prêmio fidelidade</dt>
+                  <dd className="text-right tabular-nums">− {formatBRL(quote.discount)}</dd>
+                </>
+              )}
               <dt className="pt-2 text-base font-semibold">Total</dt>
               <dd className="pt-2 text-right text-base font-semibold tabular-nums">{quote ? formatBRL(quote.total) : "—"}</dd>
             </dl>

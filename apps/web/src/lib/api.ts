@@ -3,6 +3,7 @@ import type {
   AddressSnapshot,
   DeliveryQuote,
   LateLimits,
+  LoyaltyProgram,
   MealGroup,
   MealRule,
   MenuOption,
@@ -78,6 +79,8 @@ const MESSAGES: Record<string, string> = {
   DOCUMENT_LOCKED: "O CNPJ ou CPF não pode mudar depois da aprovação. Fale com a CITmax.",
   CATEGORY_NOT_EMPTY: "Mova ou apague os itens desta categoria antes de apagá-la.",
   MENU_LIMIT: "O cardápio chegou ao limite de itens.",
+  WHATSAPP_UNAVAILABLE: "O envio pelo WhatsApp não está ligado no momento.",
+  NO_DELIVERED_ORDER: "O aviso fica disponível depois do primeiro pedido entregue por este restaurante.",
   INVALID_TRANSITION: "Este pedido já mudou de situação. Atualizamos a tela.",
   FST_ERR_RATE_LIMIT: "Muitas tentativas seguidas. Espere um minuto e tente de novo.",
 };
@@ -109,6 +112,7 @@ export interface PublicStore {
   opensAt: string | null;
   hours: Shift[] | null;
   minOrder: number;
+  loyalty: LoyaltyProgram | null;
   etaMinutes: number;
   feeFrom: number;
   delivery: DeliveryQuote | null;
@@ -164,6 +168,8 @@ export interface OrderView {
   locationVerified: boolean;
   subtotal: number;
   deliveryFee: number;
+  /** Prêmio de fidelidade usado neste pedido. */
+  discount: number;
   total: number;
   changeFor: number | null;
   etaMinutes: number;

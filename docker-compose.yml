@@ -40,6 +40,8 @@ services:
       REDIS_URL: ${REDIS_URL}
       WEB_ORIGIN: ${WEB_ORIGIN}
       COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -55,6 +57,10 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL}
       REDIS_URL: ${REDIS_URL}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_MENU_TEMPLATE: ${WHATSAPP_MENU_TEMPLATE:-}
+      WHATSAPP_MAX_PER_DAY: ${WHATSAPP_MAX_PER_DAY:-200}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

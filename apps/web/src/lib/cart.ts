@@ -43,6 +43,12 @@ export function addToCart(from: NonNullable<Cart["store"]>, item: Omit<CartItem,
   });
 }
 
+/** Troca a sacola inteira pelos itens de um pedido antigo. */
+export const replaceCart = (from: NonNullable<Cart["store"]>, items: Omit<CartItem, "key">[]) => {
+  store.set(EMPTY);
+  for (const i of items) addToCart(from, i);
+};
+
 export function setQuantity(key: string, quantity: number) {
   const cart = store.get();
   save({

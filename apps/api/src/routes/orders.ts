@@ -15,6 +15,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { MERCHANT_RESPONSE_MINUTES, TERMINAL_STATUSES, createOrderSchema, phoneVariants, quoteInputSchema } from "@citfood/shared";
 import { HttpError, parse, parseId } from "../services/http.js";
+import { spendReward, withReward } from "../services/loyalty.js";
 import { ownAddress, quoteOrder } from "../services/quote.js";
 
 /** Pedidos em andamento por cliente: limita trote, já que dinheiro não exige pagamento antes. */
@@ -54,6 +55,7 @@ export const orderView = (o: Order) => ({
   locationVerified: o.locationVerified,
   subtotal: o.subtotal,
   deliveryFee: o.deliveryFee,
+  discount: o.discount,
   total: o.total,
   paymentMethod: o.paymentMethod,
   changeFor: o.changeFor,
@@ -72,7 +74,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: Database }) 
     const input = parse(quoteInputSchema, req.body);
     const address = await ownAddress(db, req.user!.id, input.addressId);
     const [store] = await db.select().from(stores).where(eq(stores.id, input.storeId));
-    return quoteOrder(db, store, address, input.items);
+    return withReward(db, req.user!.id, input, await quoteOrder(db, store, address, input.items));
   });
 
   app.post("/orders", limited(10), async (req, reply) => {
@@ -112,7 +114,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: Database }) 
       }
 
       const address = await ownAddress(tx, user.id, input.addressId);
-      const quote = await quoteOrder(tx, store, address, input.items);
+      const quote = await withReward(tx, user.id, input, await quoteOrder(tx, store, address, input.items));
       if (quote.total !== input.expectedTotal) throw new HttpError(409, "PRICE_CHANGED", { quote });
       if (input.changeFor && input.changeFor < quote.total)
         throw new HttpError(400, "CHANGE_TOO_LOW", { total: quote.total });
@@ -141,6 +143,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: Database }) 
           distanceM: quote.distanceM,
           subtotal: quote.subtotal,
           deliveryFee: quote.deliveryFee,
+          discount: quote.discount,
           total: quote.total,
           commissionBps: store!.commissionBps,
           paymentMethod: "cash",
@@ -151,6 +154,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: Database }) 
         })
         .returning();
       await tx.insert(orderItems).values(quote.lines.map((l, position) => ({ ...l, orderId: row!.id, position })));
+      if (quote.reward && quote.discount) await spendReward(tx, quote.reward.id, row!.id);
       await recordOrderEvent(tx, row!, { from: null, to: "PLACED", actor: "customer", actorUserId: user.id });
       return { order: row!, created: true };
     });

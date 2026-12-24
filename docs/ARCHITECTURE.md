@@ -70,6 +70,8 @@ Dinheiro sempre em **centavos (int)**. Datas em UTC (`timestamptz`), exibidas em
 - **coupons** (código, escopo: plataforma|loja, tipo %, fixo, frete grátis, mínimo, teto, validade, limite por usuário) · **coupon_redemptions**
 - **ledger_entries** (conta: store|courier|platform, pedido?, tipo: sale|commission|delivery_fee|refund|cash_collected|payout|adjust, valor ±, criado_em)
 - **payouts** (conta, período, valor, status) · **reviews** (pedido, nota loja, nota entregador, comentário)
+- **loyalty_cards** (loja, cliente, pedidos contados) · **loyalty_rewards** (valor, pedido que gerou, pedido que usou; D-051)
+- **menu_alerts** (aceite do cardápio no WhatsApp por loja, com data de entrada e saída) · **menu_alert_sends** (um envio por pessoa, loja e dia; D-053)
 - **push_subscriptions** · **outbox** (tópico, payload, publicado_em) · **audit_log** (ações de admin)
 
 ### Máquina de estados do pedido
