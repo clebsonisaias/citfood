@@ -1,11 +1,13 @@
 "use client";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { formatBRL, parseBRL, toBRLInput, type MealGroup, type ProductInputForm } from "@citfood/shared";
 import { IconPlus } from "@/components/icons";
 import { Button, Dialog, EmptyState, ErrorNote, Field, SelectField } from "@/components/ui";
 import { api, type MerchantCategory, type MerchantProduct } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
+import { photoUrl, sendPhoto } from "@/lib/photos";
 import { MealRulesFields, readRules, toRulesForm } from "./meal-rules";
+import { PhotoPicker } from "./photo-picker";
 
 export interface OptionForm {
   key: string;
@@ -75,10 +77,12 @@ export function MenuEditor({ menu, mealGroups, reload }: { menu: MerchantCategor
             <ul className="divide-y divide-line">
               {c.products.map((p) => (
                 <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+                  {p.photoId && <img src={photoUrl(p.photoId, "thumb")} alt="" width={56} height={56} loading="lazy" className="h-14 w-14 flex-none rounded-xl object-cover" />}
                   <div className="min-w-40 flex-1">
                     <p className={`font-medium ${p.available ? "" : "text-muted"}`}>{p.name}</p>
                     <p className="text-sm text-muted">
                       {formatBRL(p.price)}
+                      {!p.photoId && " · Sem foto"}
                       {p.mealRules.length > 0 && " · Marmita com o cardápio do dia"}
                       {p.optionGroups.length > 0 && ` · ${p.optionGroups.map((g) => g.name).join(", ")}`}
                     </p>
@@ -112,7 +116,7 @@ export function MenuEditor({ menu, mealGroups, reload }: { menu: MerchantCategor
         </section>
       ))}
       {editing?.kind === "category" && <CategoryDialog category={editing.category} onClose={close} onDone={done} />}
-      {editing?.kind === "product" && <ProductDialog menu={menu} mealGroups={mealGroups} categoryId={editing.categoryId} product={editing.product} onClose={close} onDone={done} />}
+      {editing?.kind === "product" && <ProductDialog menu={menu} mealGroups={mealGroups} categoryId={editing.categoryId} product={editing.product} reload={reload} onClose={close} onDone={done} />}
       {editing?.kind === "delete" && <DeleteDialog what={editing.what} path={editing.path} onClose={close} onDone={done} />}
     </div>
   );
@@ -172,7 +176,7 @@ function CategoryDialog({ category, onClose, onDone }: DialogProps & { category?
   );
 }
 
-function ProductDialog({ menu, mealGroups, categoryId, product, onClose, onDone }: DialogProps & { menu: MerchantCategory[]; mealGroups: MealGroup[]; categoryId: string; product?: MerchantProduct }) {
+function ProductDialog({ menu, mealGroups, categoryId, product, reload, onClose, onDone }: DialogProps & { menu: MerchantCategory[]; mealGroups: MealGroup[]; categoryId: string; product?: MerchantProduct; reload: () => Promise<void> }) {
   const descriptionId = useId();
   const [name, setName] = useState(product?.name ?? "");
   const [description, setDescription] = useState(product?.description ?? "");
@@ -190,6 +194,11 @@ function ProductDialog({ menu, mealGroups, categoryId, product, onClose, onDone 
       })) ?? [],
   );
   const [rules, setRules] = useState(() => toRulesForm(product?.mealRules ?? []));
+  /** Foto escolhida agora; `null` = remover a atual, `undefined` = não mexer. */
+  const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null | undefined>(undefined);
+  useEffect(() => () => void (photo && URL.revokeObjectURL(photo.url)), [photo]);
+  /** Item já salvo nesta janela: se só a foto falhar, tentar de novo não cria outro item. */
+  const savedId = useRef(product?.id);
   const { busy, error, setError, run } = useAction();
 
   const patchGroup = (key: string, patch: Partial<GroupForm>) => setGroups((gs) => gs.map((g) => (g.key === key ? { ...g, ...patch } : g)));
@@ -217,10 +226,19 @@ function ProductDialog({ menu, mealGroups, categoryId, product, onClose, onDone 
     const mealRules = readRules(rules, mealGroups);
     if (typeof mealRules === "string") return setError(mealRules);
     void run(async () => {
-      await api(product ? `/merchant/products/${product.id}` : "/merchant/products", {
-        method: product ? "PUT" : "POST",
+      const id = savedId.current;
+      const saved = await api<{ product: { id: string } }>(id ? `/merchant/products/${id}` : "/merchant/products", {
+        method: id ? "PUT" : "POST",
         body: { categoryId: category, name, description, price: cents, optionGroups, mealRules },
       });
+      savedId.current = saved.product.id;
+      if (photo !== undefined)
+        try {
+          await sendPhoto(`/merchant/products/${saved.product.id}/photo`, photo && photo.blob);
+        } catch (e) {
+          await reload();
+          throw e;
+        }
       await onDone();
     });
   }
@@ -242,6 +260,14 @@ function ProductDialog({ menu, mealGroups, categoryId, product, onClose, onDone 
             className="rounded-xl border border-line px-4 py-3 text-base outline-none focus:border-teal"
           />
         </div>
+        <PhotoPicker
+          label="Foto do item"
+          hint="Tire de perto, com luz do dia. Nas listas, ela aparece quadrada."
+          src={photo ? photo.url : photo === undefined && product?.photoId ? photoUrl(product.photoId, "thumb") : null}
+          busy={busy}
+          onPick={(blob) => setPhoto({ blob, url: URL.createObjectURL(blob) })}
+          onRemove={() => setPhoto(product?.photoId ? null : undefined)}
+        />
         <div className="grid grid-cols-2 gap-3">
           <Field label="Preço (R$)" inputMode="decimal" required value={price} onChange={(e) => setPrice(e.target.value)} />
           <SelectField label="Categoria" value={category} onChange={(e) => setCategory(e.target.value)}>

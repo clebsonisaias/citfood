@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  customType,
   date,
   doublePrecision,
   index,
@@ -12,6 +13,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -211,6 +213,29 @@ export const products = pgTable(
     index("products_category_idx").on(t.categoryId),
     check("products_price_ck", sql`${t.price} >= 0`),
   ],
+);
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
+
+/**
+ * Fotos da loja (`productId` nulo) e dos itens, uma de cada (D-060). Ficam no banco para entrar no mesmo backup e
+ * sobreviver a cada publicação. Trocar a foto troca o `id`, então o endereço dela pode ficar em cache para sempre.
+ */
+export const photos = pgTable(
+  "photos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storeId: uuid("store_id")
+      .notNull()
+      .references(() => stores.id, { onDelete: "cascade" }),
+    productId: uuid("product_id").references(() => products.id, { onDelete: "cascade" }),
+    /** JPEG de até 1200 px, também usado na prévia do link em redes sociais. */
+    large: bytea("large").notNull(),
+    /** WebP quadrado de 320 px, para as listas. */
+    thumb: bytea("thumb").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique("photos_owner_uq").on(t.storeId, t.productId).nullsNotDistinct(), index("photos_product_idx").on(t.productId)],
 );
 
 /** Comidas que a loja serve na marmita, por grupo ("Feijão": preto, carioca, branco). */

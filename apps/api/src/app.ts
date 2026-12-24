@@ -21,6 +21,8 @@ import { planRoutes } from "./routes/plans.js";
 import { loyaltyRoutes } from "./routes/loyalty.js";
 import { menuAlertRoutes } from "./routes/menu-alerts.js";
 import { reorderRoutes } from "./routes/reorder.js";
+import { photoRoutes } from "./routes/photos.js";
+import { summaryRoutes } from "./routes/summary.js";
 import { healthRoutes } from "./routes/health.js";
 import { authRoutes } from "./routes/auth.js";
 
@@ -89,6 +91,8 @@ export async function buildApp(deps: AppDeps) {
   await app.register(planRoutes, { db: deps.db });
   await app.register(groupRoutes, { db: deps.db });
   await app.register(agendaRoutes, { db: deps.db });
+  await app.register(photoRoutes, { db: deps.db });
+  await app.register(summaryRoutes, { db: deps.db });
   await app.register(adminRoutes, { db: deps.db });
   await app.register(realtimePlugin, { db: deps.db, redis: deps.redis, webOrigins: config.WEB_ORIGIN });
 

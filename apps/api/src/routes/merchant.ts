@@ -39,6 +39,7 @@ import type { Geocoder } from "../services/geocoder.js";
 import { HttpError, parse, parseId, resolveCoords } from "../services/http.js";
 import { ownStoreOf } from "../services/own-store.js";
 import { FINISHED } from "../services/place-order.js";
+import { storePhotos } from "../services/photos.js";
 import type { StoreRow } from "../services/quote.js";
 import { loadMenu } from "./catalog.js";
 import { orderView, withItems } from "./orders.js";
@@ -95,8 +96,12 @@ export async function merchantRoutes(app: FastifyInstance, opts: { db: Database;
   app.get("/merchant/store", owner, async (req) => {
     const [store] = await db.select().from(stores).where(eq(stores.ownerId, req.user!.id));
     if (!store) return { store: null, menu: [], daily: null };
-    const [menu, daily] = await Promise.all([loadMenu(db, store.id), dailyMenuEditor(db, store)]);
-    return { store: ownStoreView(store), menu, daily };
+    const [menu, daily, photoOf] = await Promise.all([
+      loadMenu(db, store.id),
+      dailyMenuEditor(db, store),
+      storePhotos(db, [store.id]),
+    ]);
+    return { store: { ...ownStoreView(store), photoId: photoOf.get(store.id) ?? null }, menu, daily };
   });
 
   app.post("/merchant/store", owner, async (req, reply) => {

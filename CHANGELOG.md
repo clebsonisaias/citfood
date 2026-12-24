@@ -31,6 +31,7 @@
   - “Pedir de novo” na tela inicial, no histórico e no pedido, com aviso do que mudou no cardápio.
   - Cartão fidelidade por loja, com prêmio em desconto usado na sacola.
   - Cardápio do dia no WhatsApp: texto pronto para a loja compartilhar e envio automático a quem aceitar (desligado até haver conta da Meta).
+- 24/12/2026: fotos no cardápio e foto da loja, guardadas no banco (migração `0007_fotos`); aba “Divulgar” com link, QR code, cartaz A4 e prévia do link em redes sociais; aba “Resumo do dia” com total vendido, mais pedidos e horário de pico.
 - 24/12/2026: marmita montada pelo cliente com o cardápio do dia: grupos de comida, publicação por dia (com repetição do anterior), limites e exceções por marmita, preço a mais por comida e “Na marmita de hoje” na página da loja (migração `0003_cardapio_do_dia`).
 - 24/12/2026: funções do painel da loja (migração `0002_painel_da_loja`):
   - Horários por dia da semana: a loja abre e fecha sozinha, e o cliente vê quando ela abre.

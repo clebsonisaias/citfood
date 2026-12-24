@@ -50,6 +50,13 @@
       "when": 1798148905100,
       "tag": "0006_fidelidade_e_avisos",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798148905243,
+      "tag": "0007_fotos",
+      "breakpoints": true
     }
   ]
 }
