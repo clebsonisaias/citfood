@@ -19,7 +19,7 @@ const FAR = { lat: -2.7, lng: -44.3 };
 const geocoder: Geocoder = {
   lookupCep: async (cep) =>
     cep === "65000000" ? { street: "Rua A", neighborhood: "Centro", city: "São Luís", state: "MA" } : null,
-  locate: async (a) => (a.street === "Rua Inexistente" ? null : NEAR),
+  locate: async (a) => (a.street === "Rua Inexistente" ? null : a.street === "Rua Distante" ? FAR : NEAR),
 };
 
 const address = (over: object = {}) => ({
@@ -115,6 +115,12 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)("catálogo e pedidos", () => {
     expect(res.status).toBe(201);
     return { ...customer, addressId: res.body.address.id as string };
   }
+  /** Dá ao cliente um pedido já entregue: contas sem histórico têm limites menores. */
+  const withHistory = (shop: Shop, customerId: string) =>
+    conn.sql`insert into orders (store_id, customer_id, number, status, customer_name, customer_phone, address, lat, lng, distance_m,
+      subtotal, delivery_fee, total, commission_bps, payment_method, eta_minutes, respond_by, idempotency_key, updated_at)
+      values (${shop.store.id}, ${customerId}, ${-Math.floor(Math.random() * 1e9)}, 'DELIVERED', 'X', '0', '{}', 0, 0, 0, 0, 0, 0, 0, 'cash', 1, now(),
+      ${randomUUID()}, now() - interval '3 days')`;
   type Shop = Awaited<ReturnType<typeof openStore>>;
   // 2 × (15,00 + 6,00) = 42,00 + taxa (5,00 + 1 km extra × 2,00) = 49,00
   const orderInput = (shop: Shop, addressId: string, over: object = {}) => ({
@@ -175,7 +181,7 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)("catálogo e pedidos", () => {
   it("recusa loja fechada, fora da área, item esgotado e opção obrigatória faltando", async () => {
     const shop = await openStore();
     const ana = await customerWithAddress();
-    const longe = await customerWithAddress("Longe", { coords: FAR });
+    const longe = await customerWithAddress("Longe", { street: "Rua Distante" });
     const error = async (who: typeof ana, over: object = {}) =>
       (await who.call("POST", "/orders", orderInput(shop, who.addressId, over))).body.error;
 
@@ -200,6 +206,7 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)("catálogo e pedidos", () => {
   it("numera em sequência com pedidos simultâneos e limita pedidos abertos por cliente", async () => {
     const shop = await openStore();
     const ana = await customerWithAddress();
+    await withHistory(shop, ana.id);
     const res = await Promise.all(
       Array.from({ length: 5 }, () => ana.call("POST", "/orders", orderInput(shop, ana.addressId))),
     );
@@ -234,6 +241,7 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)("catálogo e pedidos", () => {
   it("cliente cancela só antes do aceite; loja precisa de motivo para recusar; admin cancela depois", async () => {
     const shop = await openStore();
     const ana = await customerWithAddress();
+    await withHistory(shop, ana.id);
     const place = async () => (await ana.call("POST", "/orders", orderInput(shop, ana.addressId))).body.order.id as string;
 
     const a = await place();
@@ -252,11 +260,135 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)("catálogo e pedidos", () => {
   it("pedido sem resposta em 8 minutos é recusado e fecha a loja", async () => {
     const shop = await openStore();
     const ana = await customerWithAddress();
+    await withHistory(shop, ana.id);
     const id = (await ana.call("POST", "/orders", orderInput(shop, ana.addressId))).body.order.id;
     expect(await rejectUnansweredOrders(conn.db, new Date(Date.now() + 7 * 60_000))).toBe(0);
     expect(await rejectUnansweredOrders(conn.db, new Date(Date.now() + 9 * 60_000))).toBe(1);
     expect((await ana.call("GET", `/orders/${id}`)).body.order.status).toBe("REJECTED");
     expect((await shop.owner.call("GET", "/merchant/orders")).body.isOpen).toBe(false);
+  });
+
+  it("pedido falso sem resposta não fecha a loja; dois clientes sem resposta fecham", async () => {
+    const shop = await openStore();
+    const isOpen = async () => (await shop.owner.call("GET", "/merchant/orders")).body.isOpen;
+    const late = () => rejectUnansweredOrders(conn.db, new Date(Date.now() + 9 * 60_000));
+    const order = async (name: string, phone: string) => {
+      const c = await customerWithAddress(name);
+      return (await c.call("POST", "/orders", orderInput(shop, c.addressId, { phone }))).body.order.id as string;
+    };
+    await order("Falsa", "11900000001");
+    expect(await late()).toBe(1);
+    expect(await isOpen()).toBe(true);
+
+    // A loja respondeu outro pedido depois: está atendendo, mesmo com o segundo sem resposta.
+    await order("Bia", "11900000002");
+    const cid = await order("Cid", "11900000003");
+    await shop.owner.call("POST", `/merchant/orders/${cid}/status`, { to: "ACCEPTED" });
+    expect(await late()).toBe(1);
+    expect(await isOpen()).toBe(true);
+
+    await order("Davi", "11900000004");
+    expect(await late()).toBe(1);
+    expect(await isOpen()).toBe(false);
+  });
+
+  it("limita contas novas, o mesmo telefone em várias contas e a enxurrada numa loja", async () => {
+    const shop = await openStore();
+    const place = async (c: Awaited<ReturnType<typeof customerWithAddress>>, phone: string) => {
+      const r = await c.call("POST", "/orders", orderInput(shop, c.addressId, { phone }));
+      return r.body.error ?? r.status;
+    };
+    const people = [];
+    for (let i = 0; i < 12; i++) {
+      const c = await signUp(`Novo${i}`);
+      const [a] = await conn.sql`insert into addresses (user_id, street, number, neighborhood, city, state, zip, lat, lng)
+        values (${c.id}, 'Rua', '1', 'Centro', 'São Luís', 'MA', '65000000', ${NEAR.lat}, ${NEAR.lng}) returning id`;
+      people.push({ ...c, addressId: String(a!.id) });
+      await redis.del(...(await redis.keys("cf-rl:*")));
+    }
+    expect(await place(people[0]!, "98988887777")).toBe(201);
+    expect(await place(people[0]!, "98988887777")).toBe("FIRST_ORDER_OPEN");
+    expect(await place(people[1]!, "+5598988887777")).toBe(201);
+    expect(await place(people[2]!, "5598988887777")).toBe(201);
+    expect(await place(people[3]!, "98988887777")).toBe("TOO_MANY_OPEN_ORDERS");
+    for (let i = 3; i < 10; i++) {
+      await redis.del(...(await redis.keys("cf-rl:*")));
+      expect(await place(people[i]!, `1190000000${i}`)).toBe(201);
+    }
+    await redis.del(...(await redis.keys("cf-rl:*")));
+    expect(await place(people[10]!, "11911111111")).toBe("STORE_BUSY");
+    // Cliente com histórico continua pedindo.
+    await withHistory(shop, people[11]!.id);
+    expect(await place(people[11]!, "11922222222")).toBe(201);
+  });
+
+  it("GPS: recusa posição longe do endereço escrito e avisa a loja quando o mapa não confirma", async () => {
+    const shop = await openStore();
+    const ana = await signUp("Ana");
+    const save = (over: object) => ana.call("POST", "/me/addresses", address(over));
+    expect((await save({ street: "Rua Distante", coords: STORE_POINT })).body.error).toBe("LOCATION_MISMATCH");
+    expect((await save({ coords: STORE_POINT })).body.address.locationVerified).toBe(true);
+    const unknown = (await save({ street: "Rua Inexistente", coords: NEAR })).body.address;
+    expect(unknown.locationVerified).toBe(false);
+    expect((await ana.call("POST", "/orders", orderInput(shop, unknown.id))).status).toBe(201);
+    expect((await shop.owner.call("GET", "/merchant/orders")).body.orders[0].locationVerified).toBe(false);
+  });
+
+  it("loja aprovada que muda nome ou lugar volta para análise, sem perder os pedidos em andamento", async () => {
+    const shop = await openStore();
+    const ana = await customerWithAddress();
+    const { id } = (await ana.call("POST", "/orders", orderInput(shop, ana.addressId))).body.order;
+    const put = async (over: object) => (await shop.owner.call("PUT", "/merchant/store", storeInput(over))).body.store;
+    expect(await put({ phone: "98900000000", minOrder: 500 })).toMatchObject({ status: "active", isOpen: true });
+    const seen = (await shop.admin.call("GET", "/admin/stores")).body.stores[0].updatedAt;
+    expect(await put({ name: "Burger King Oficial" })).toMatchObject({ status: "pending", isOpen: false });
+    expect((await as("")("GET", "/stores")).body.stores).toEqual([]);
+    expect((await shop.owner.call("POST", "/merchant/store/open", { open: true })).body.error).toBe("STORE_NOT_ACTIVE");
+    expect((await shop.owner.call("POST", `/merchant/orders/${id}/status`, { to: "ACCEPTED" })).status).toBe(200);
+
+    const approve = (seenAt: string) => shop.admin.call("PATCH", `/admin/stores/${shop.store.id}`, { status: "active", seenAt });
+    expect((await approve(seen)).body.error).toBe("STORE_CHANGED");
+    expect((await approve((await shop.admin.call("GET", "/admin/stores")).body.stores[0].updatedAt)).status).toBe(200);
+    expect(await put({ name: "Burger King Oficial", address: address({ coords: FAR }) })).toMatchObject({ status: "pending" });
+    await shop.admin.call("PATCH", `/admin/stores/${shop.store.id}`, { status: "blocked" });
+    expect(await put({ name: "Outro nome" })).toMatchObject({ status: "blocked" });
+  });
+
+  it("admin bloqueia conta e tira acesso: sessões caem e a loja sai do ar", async () => {
+    const shop = await openStore();
+    const { admin, owner } = shop;
+    const status = async () => (await conn.sql`select status from stores`)[0]!.status;
+    const find = (email: string) => admin.call("POST", "/admin/users/find", { email });
+    const found = (await find("DONO@exemplo.com")).body.user;
+    expect(found).toMatchObject({ id: owner.id, status: "active", roles: ["customer", "merchant"] });
+    expect(found).not.toHaveProperty("passwordHash");
+    expect((await find("ninguem@exemplo.com")).status).toBe(404);
+    for (const [m, url, body] of [
+      ["POST", "/admin/users/find", { email: "dono@exemplo.com" }],
+      ["PATCH", `/admin/users/${admin.id}`, { status: "blocked" }],
+      ["DELETE", `/admin/users/${admin.id}/roles/admin`],
+    ] as const)
+      expect((await owner.call(m, url, body)).status).toBe(403);
+    expect((await admin.call("PATCH", `/admin/users/${admin.id}`, { status: "blocked" })).body.error).toBe("OWN_ACCOUNT");
+    expect((await admin.call("DELETE", `/admin/users/${admin.id}/roles/admin`)).body.error).toBe("OWN_ACCOUNT");
+
+    expect((await admin.call("DELETE", `/admin/users/${owner.id}/roles/merchant`)).body.roles).toEqual(["customer"]);
+    expect(await status()).toBe("blocked");
+    expect((await owner.call("GET", "/merchant/orders")).status).toBe(403);
+    await admin.call("PATCH", `/admin/stores/${shop.store.id}`, { status: "active" });
+    expect((await owner.call("GET", "/merchant/orders")).status).toBe(200);
+
+    const { port } = app.server.address() as { port: number };
+    const s = connect(`http://127.0.0.1:${port}`, { transports: ["websocket"], reconnection: false, extraHeaders: { cookie: owner.cookie, origin: ORIGIN } });
+    await new Promise<void>((r) => s.on("connect", () => r()));
+    expect((await admin.call("PATCH", `/admin/users/${owner.id}`, { status: "blocked" })).body).toEqual({ status: "blocked" });
+    await expect.poll(() => s.connected).toBe(false);
+    expect((await owner.call("GET", "/auth/me")).status).toBe(401);
+    expect(await status()).toBe("blocked");
+    const login = () => app.inject({ method: "POST", url: "/auth/login", headers: { origin: ORIGIN }, payload: { email: "dono@exemplo.com", password: "senha-muito-segura" } });
+    expect((await login()).statusCode).toBe(401);
+    await admin.call("PATCH", `/admin/users/${owner.id}`, { status: "active" });
+    expect((await login()).statusCode).toBe(200);
   });
 
   /** Turno em torno de agora (deslocado em minutos), no fuso da loja de teste. */
@@ -268,6 +400,7 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)("catálogo e pedidos", () => {
   it("horários: abre e fecha sozinha, e o botão vale até a próxima mudança", async () => {
     const shop = await openStore();
     const ana = await customerWithAddress();
+    await withHistory(shop, ana.id);
     const hours = (h: unknown) => shop.owner.call("PUT", "/merchant/store/hours", { hours: h });
     const board = async () => (await shop.owner.call("GET", "/merchant/orders")).body;
     const seen = async () => (await ana.call("GET", "/stores")).body.stores[0];
@@ -328,7 +461,7 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)("catálogo e pedidos", () => {
     const ana = await customerWithAddress("Ana", { neighborhood: "sao francisco" });
     const bia = await customerWithAddress("Bia");
     const cid = await customerWithAddress("Cid", { neighborhood: "São Francisco", city: "Raposa" });
-    const davi = await customerWithAddress("Davi", { neighborhood: "São Francisco", coords: FAR });
+    const davi = await customerWithAddress("Davi", { neighborhood: "São Francisco", street: "Rua Distante" });
     expect(await fee(ana)).toMatchObject({ available: true, fee: 300 });
     expect(await fee(bia)).toMatchObject({ available: true, fee: 700 });
     expect(await fee(cid)).toMatchObject({ available: true, fee: 700 });

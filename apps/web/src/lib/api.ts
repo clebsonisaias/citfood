@@ -56,9 +56,17 @@ const MESSAGES: Record<string, string> = {
   OUT_OF_RANGE: "Este restaurante não entrega no endereço escolhido. Tente outro endereço.",
   PRICE_CHANGED: "Os preços mudaram enquanto você escolhia. Confira o novo total e confirme.",
   TOO_MANY_OPEN_ORDERS: "Você já tem 3 pedidos em andamento. Espere um deles terminar para pedir de novo.",
+  FIRST_ORDER_OPEN: "Seu primeiro pedido ainda está em andamento. Depois que ele for entregue, você pode fazer mais de um ao mesmo tempo.",
+  STORE_BUSY: "Este restaurante está com muitos pedidos esperando resposta. Tente de novo em alguns minutos.",
+  TOO_MANY_ATTEMPTS: "Muitas senhas erradas nesta conta. Espere 15 minutos e tente de novo.",
+  WRONG_PASSWORD: "A senha atual não confere.",
+  USER_NOT_FOUND: "Nenhuma conta usa esse e-mail.",
+  OWN_ACCOUNT: "Você não pode bloquear nem tirar o acesso da sua própria conta.",
+  STORE_CHANGED: "O cadastro do restaurante mudou agora há pouco. Recarregue a página, confira e tente de novo.",
   ADDRESS_NOT_FOUND: "Não achamos essa rua no mapa. Confira o endereço ou, se estiver no local, use “Estou neste endereço agora”.",
   TOO_MANY_ADDRESSES: "Você já tem 10 endereços salvos. Remova um para adicionar outro.",
   GEOCODER_UNAVAILABLE: "A busca de endereços está fora do ar. Tente de novo em instantes ou use “Estou neste endereço agora”.",
+  LOCATION_MISMATCH: "A localização do aparelho está longe do endereço escrito. Se você não está lá agora, toque em “Usar o endereço escrito”.",
   CEP_NOT_FOUND: "Não achamos esse CEP. Preencha o endereço à mão.",
   STORE_EXISTS: "Sua conta já tem um restaurante cadastrado.",
   STORE_NOT_ACTIVE: "O restaurante ainda não foi aprovado pela CITmax.",
@@ -152,6 +160,8 @@ export interface OrderView {
   customerPhone: string;
   address: AddressSnapshot;
   distanceM: number;
+  /** Falso = o mapa não confirmou o endereço; a distância veio só do aparelho do cliente. */
+  locationVerified: boolean;
   subtotal: number;
   deliveryFee: number;
   total: number;
@@ -197,5 +207,6 @@ export interface OwnStore extends AddressSnapshot {
   hours: Shift[] | null;
   neighborhoodFees: NeighborhoodFee[];
   commissionBps: number;
+  updatedAt: string;
 }
 export type { MenuOption, OptionGroup, PublicUser };

@@ -5,6 +5,7 @@ import { Panel, Tabs } from "@/components/panel";
 import { Button, Dialog, EmptyState, ErrorNote, Field, Skeleton } from "@/components/ui";
 import { api, type OrderView, type OwnStore } from "@/lib/api";
 import { useAction, useLive } from "@/lib/hooks";
+import { Users } from "./users";
 import { STATUS_LABEL, formatDateTime, formatPhone } from "@/lib/order-text";
 
 type AdminStore = OwnStore & { ownerName: string; ownerEmail: string; orderCount: number };
@@ -13,7 +14,7 @@ type AdminOrder = OrderView & { storeName: string };
 const STORE_LABEL: Record<StoreStatus, string> = { pending: "Aguardando aprovação", active: "Aprovado", blocked: "Bloqueado" };
 
 export function AdminClient() {
-  const [tab, setTab] = useState<"stores" | "orders">("stores");
+  const [tab, setTab] = useState<"stores" | "orders" | "users">("stores");
   return (
     <Panel title="Administração CITmax" path="/admin" role="admin">
       {() => (
@@ -24,9 +25,10 @@ export function AdminClient() {
             tabs={[
               { id: "stores", label: "Restaurantes" },
               { id: "orders", label: "Pedidos" },
+              { id: "users", label: "Contas" },
             ]}
           />
-          {tab === "stores" ? <Stores /> : <Orders />}
+          {tab === "stores" ? <Stores /> : tab === "orders" ? <Orders /> : <Users />}
         </>
       )}
     </Panel>
@@ -58,8 +60,12 @@ function StoreCard({ store: s, reload }: { store: AdminStore; reload: () => Prom
   function save(status?: "active" | "blocked") {
     if (status !== "blocked" && (!percent.trim() || !(value >= 0 && value <= 50))) return setError("Digite a comissão entre 0 e 50%.");
     void run(async () => {
-      await api(`/admin/stores/${s.id}`, { method: "PATCH", body: { status, ...(status === "blocked" ? {} : { commissionBps: bps }) } });
-      await reload();
+      const seenAt = status === "active" ? s.updatedAt : undefined;
+      try {
+        await api(`/admin/stores/${s.id}`, { method: "PATCH", body: { status, seenAt, ...(status === "blocked" ? {} : { commissionBps: bps }) } });
+      } finally {
+        await reload(); // se o cadastro mudou, mostra os dados novos junto do aviso
+      }
     });
   }
 

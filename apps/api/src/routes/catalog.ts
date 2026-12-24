@@ -5,7 +5,7 @@ import { addressInputSchema, openStatus, resolveMeal } from "@citfood/shared";
 import { dailyMenuOf } from "../services/daily-menu.js";
 import type { Geocoder } from "../services/geocoder.js";
 import { GeocoderUnavailableError } from "../services/geocoder.js";
-import { HttpError, parse, parseId, resolveCoords } from "../services/http.js";
+import { HttpError, parse, parseId, resolveDeliveryPoint } from "../services/http.js";
 import { deliveryQuote, ownAddress, type AddressRow, type StoreRow } from "../services/quote.js";
 
 const MAX_ADDRESSES = 10;
@@ -133,11 +133,11 @@ export async function catalogRoutes(app: FastifyInstance, opts: { db: Database; 
     const userId = req.user!.id;
     if ((await db.$count(addresses, eq(addresses.userId, userId))) >= MAX_ADDRESSES)
       throw new HttpError(409, "TOO_MANY_ADDRESSES");
-    const point = await resolveCoords(geocoder, input);
+    const point = await resolveDeliveryPoint(geocoder, input);
     const { street, number, complement, neighborhood, city, state, zip } = input;
     const [row] = await db
       .insert(addresses)
-      .values({ street, number, complement, neighborhood, city, state, zip, lat: point.lat, lng: point.lng, userId })
+      .values({ street, number, complement, neighborhood, city, state, zip, ...point, userId })
       .returning();
     return reply.code(201).send({ address: publicAddress(row!) });
   });

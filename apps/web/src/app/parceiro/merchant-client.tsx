@@ -19,12 +19,12 @@ interface Data {
 export function MerchantClient() {
   return (
     <Panel title="Portal do parceiro" path="/parceiro">
-      {() => <Dashboard />}
+      {(user) => <Dashboard isMerchant={user.roles.includes("merchant")} />}
     </Panel>
   );
 }
 
-function Dashboard() {
+function Dashboard({ isMerchant }: { isMerchant: boolean }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [tab, setTab] = useState<"orders" | "menu" | "daily" | "hours" | "store" | null>(null);
@@ -61,13 +61,18 @@ function Dashboard() {
     );
 
   const active = store.status === "active";
+  // De volta à análise, a loja ainda precisa terminar os pedidos em andamento.
+  const hasBoard = store.status !== "pending" || isMerchant;
   const current = tab ?? (active ? "orders" : "menu");
   return (
     <>
       <h2 className="mb-3 text-2xl font-semibold">{store.name}</h2>
       {store.status === "pending" && (
         <p role="status" className="mb-4 rounded-xl border border-line bg-white p-4 text-sm">
-          <strong className="font-semibold">Aguardando aprovação da CITmax.</strong> Enquanto isso, monte o cardápio. Os pedidos são liberados depois da aprovação.
+          <strong className="font-semibold">Aguardando aprovação da CITmax.</strong>{" "}
+          {isMerchant
+            ? "Novos pedidos voltam depois da aprovação. Termine normalmente os que já estão em andamento."
+            : "Enquanto isso, monte o cardápio. Os pedidos são liberados depois da aprovação."}
         </p>
       )}
       {store.status === "blocked" && (
@@ -79,7 +84,7 @@ function Dashboard() {
         value={current}
         onChange={setTab}
         tabs={[
-          ...(store.status !== "pending" ? [{ id: "orders" as const, label: "Pedidos" }] : []),
+          ...(hasBoard ? [{ id: "orders" as const, label: "Pedidos" }] : []),
           { id: "menu", label: "Cardápio" },
           { id: "daily", label: "Marmita do dia" },
           { id: "hours", label: "Horários" },
@@ -87,7 +92,7 @@ function Dashboard() {
         ]}
       />
       {/* O quadro continua montado nas outras abas para o alerta de pedido novo não parar. */}
-      {store.status !== "pending" && (
+      {hasBoard && (
         <div hidden={current !== "orders"}>
           <OrderBoard canOpen={active} storeName={store.name} />
         </div>

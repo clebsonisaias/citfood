@@ -1,4 +1,4 @@
-import { and, eq, lte } from "drizzle-orm";
+import { and, countDistinct, eq, gt, gte, lte } from "drizzle-orm";
 import { assertTransition, manualOpen, type Actor, type OrderStatus } from "@citfood/shared";
 import type { Database } from "./client.js";
 import { ORDER_TOPIC, type OrderEventPayload } from "./outbox.js";
@@ -61,9 +61,43 @@ export async function transitionOrder(
 
 export const NO_ANSWER_REASON = "O restaurante não respondeu a tempo.";
 
+const UNATTENDED_WINDOW_MS = 60 * 60_000;
+const UNATTENDED_CUSTOMERS = 2;
+
+/** O cliente já recebeu algum pedido? Contas sem histórico têm limites menores (D-032). */
+export const hasDeliveredOrder = async (tx: Tx, customerId: string) =>
+  (await tx.$count(orders, and(eq(orders.customerId, customerId), eq(orders.status, "DELIVERED")))) > 0;
+
 /**
- * Recusa pedidos que a loja não respondeu no prazo e fecha a loja,
- * para que outros clientes não peçam a quem não está atendendo. Com horários, ela volta na próxima abertura.
+ * Um pedido sem resposta basta para fechar a loja? Não, se ela mexeu em outro pedido desde então ou se só uma
+ * conta sem histórico ficou sem resposta: senão, um pedido falso tiraria a loja do ar (D-032).
+ */
+async function isUnattended(tx: Tx, order: Order, now: Date): Promise<boolean> {
+  const [answered] = await tx
+    .select({ id: orderEvents.id })
+    .from(orderEvents)
+    .innerJoin(orders, eq(orders.id, orderEvents.orderId))
+    .where(and(eq(orders.storeId, order.storeId), eq(orderEvents.actor, "merchant"), gt(orderEvents.createdAt, order.createdAt)))
+    .limit(1);
+  if (answered) return false;
+  if (await hasDeliveredOrder(tx, order.customerId)) return true;
+  const [ignored] = await tx
+    .select({ customers: countDistinct(orders.customerId) })
+    .from(orders)
+    .where(
+      and(
+        eq(orders.storeId, order.storeId),
+        eq(orders.status, "REJECTED"),
+        eq(orders.cancelReason, NO_ANSWER_REASON),
+        gte(orders.updatedAt, new Date(now.getTime() - UNATTENDED_WINDOW_MS)),
+      ),
+    );
+  return ignored!.customers >= UNATTENDED_CUSTOMERS;
+}
+
+/**
+ * Recusa pedidos que a loja não respondeu no prazo e, se ela não está atendendo, fecha a loja,
+ * para que outros clientes não peçam. Com horários, ela volta na próxima abertura.
  */
 export async function rejectUnansweredOrders(db: Database, now = new Date()): Promise<number> {
   const late = await db
@@ -79,20 +113,21 @@ export async function rejectUnansweredOrders(db: Database, now = new Date()): Pr
         .from(orders)
         .where(and(eq(orders.id, o.id), eq(orders.status, "PLACED")))
         .for("update");
-      if (!order) return false; // a loja respondeu neste meio-tempo
+      if (!order) return null; // a loja respondeu neste meio-tempo
       assertTransition(order.status, "REJECTED", "system");
       await tx
         .update(orders)
         .set({ status: "REJECTED", cancelReason: NO_ANSWER_REASON, updatedAt: now })
         .where(eq(orders.id, order.id));
       await recordOrderEvent(tx, order, { from: "PLACED", to: "REJECTED", actor: "system", reason: NO_ANSWER_REASON });
-      return true;
+      return order;
     });
     if (!done) continue;
     count++;
     await db.transaction(async (tx) => {
       const [store] = await tx.select().from(stores).where(eq(stores.id, o.storeId)).for("update");
-      if (store) await tx.update(stores).set({ ...manualOpen(store, false, now), updatedAt: now }).where(eq(stores.id, store.id));
+      if (store && (await isUnattended(tx, done, now)))
+        await tx.update(stores).set({ ...manualOpen(store, false, now), updatedAt: now }).where(eq(stores.id, store.id));
     });
   }
   return count;

@@ -24,6 +24,11 @@ function acquireSocket() {
   shared ??= { socket: io(API, { withCredentials: true, transports: ["websocket"] }), users: 0 };
   shared.users++;
   const { socket } = shared;
+  if (shared.users === 1)
+    // Trocar a senha em outra aba derruba a conexão pelo servidor, e o socket.io não volta sozinho nesse caso.
+    socket.on("disconnect", (reason) => {
+      if (reason === "io server disconnect") setTimeout(() => shared?.socket === socket && socket.connect(), 2_000);
+    });
   return {
     socket,
     release: () => {

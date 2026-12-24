@@ -1,9 +1,10 @@
 import type { FastifyInstance } from "fastify";
-import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, notExists, notInArray, sql } from "drizzle-orm";
 import {
   orderEvents,
   orderItems,
   orders,
+  hasDeliveredOrder,
   recordOrderEvent,
   stores,
   transitionOrder,
@@ -11,12 +12,17 @@ import {
   type Database,
   type Order,
 } from "@citfood/db";
-import { MERCHANT_RESPONSE_MINUTES, TERMINAL_STATUSES, createOrderSchema, quoteInputSchema } from "@citfood/shared";
+import { alias } from "drizzle-orm/pg-core";
+import { MERCHANT_RESPONSE_MINUTES, TERMINAL_STATUSES, createOrderSchema, phoneVariants, quoteInputSchema } from "@citfood/shared";
 import { HttpError, parse, parseId } from "../services/http.js";
 import { ownAddress, quoteOrder } from "../services/quote.js";
 
 /** Pedidos em andamento por cliente: limita trote, já que dinheiro não exige pagamento antes. */
 const MAX_OPEN_ORDERS = 3;
+/** Quem nunca recebeu um pedido faz um de cada vez (D-032). */
+const MAX_OPEN_ORDERS_NEW = 1;
+/** Pedidos sem resposta de contas novas que uma loja acumula: contém uma enxurrada de contas falsas. */
+const MAX_UNANSWERED_NEW = 10;
 export const FINISHED = [...TERMINAL_STATUSES];
 
 /** Junta itens a uma lista de pedidos com uma consulta só. */
@@ -45,6 +51,7 @@ export const orderView = (o: Order) => ({
   customerPhone: o.customerPhone,
   address: o.address,
   distanceM: o.distanceM,
+  locationVerified: o.locationVerified,
   subtotal: o.subtotal,
   deliveryFee: o.deliveryFee,
   total: o.total,
@@ -85,6 +92,24 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: Database }) 
 
       const open = await tx.$count(orders, and(eq(orders.customerId, user.id), notInArray(orders.status, FINISHED)));
       if (open >= MAX_OPEN_ORDERS) throw new HttpError(409, "TOO_MANY_OPEN_ORDERS");
+      const phones = phoneVariants(input.phone);
+      // Contas diferentes com o mesmo telefone dividem o limite; a trava faz valer com envios simultâneos.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${phones[0]!}, 0))`);
+      const samePhone = await tx.$count(orders, and(inArray(orders.customerPhone, phones), notInArray(orders.status, FINISHED)));
+      if (samePhone >= MAX_OPEN_ORDERS) throw new HttpError(409, "TOO_MANY_OPEN_ORDERS");
+      if (!(await hasDeliveredOrder(tx, user.id))) {
+        if (open >= MAX_OPEN_ORDERS_NEW) throw new HttpError(409, "FIRST_ORDER_OPEN");
+        const past = alias(orders, "past");
+        const received = tx
+          .select({ id: past.id })
+          .from(past)
+          .where(and(eq(past.customerId, orders.customerId), eq(past.status, "DELIVERED")));
+        const [waiting] = await tx
+          .select({ n: count() })
+          .from(orders)
+          .where(and(eq(orders.storeId, input.storeId), eq(orders.status, "PLACED"), notExists(received)));
+        if (waiting!.n >= MAX_UNANSWERED_NEW) throw new HttpError(409, "STORE_BUSY");
+      }
 
       const address = await ownAddress(tx, user.id, input.addressId);
       const quote = await quoteOrder(tx, store, address, input.items);
@@ -112,6 +137,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: Database }) 
           address: { street, number, complement, neighborhood, city, state, zip },
           lat: address.lat,
           lng: address.lng,
+          locationVerified: address.locationVerified,
           distanceM: quote.distanceM,
           subtotal: quote.subtotal,
           deliveryFee: quote.deliveryFee,

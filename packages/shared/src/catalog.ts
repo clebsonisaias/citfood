@@ -69,6 +69,8 @@ export type StoreInput = z.infer<typeof storeInputSchema>;
 export const adminStoreSchema = z.object({
   status: z.enum(["active", "blocked"]).optional(),
   commissionBps: z.number().int().min(0).max(5000).optional(),
+  /** Versão do cadastro que o admin viu: se a loja mudou depois, a aprovação é recusada. */
+  seenAt: z.iso.datetime().optional(),
 });
 
 export const categoryInputSchema = z.object({ name: z.string().trim().min(1, { error: "Informe o nome" }).max(60) });

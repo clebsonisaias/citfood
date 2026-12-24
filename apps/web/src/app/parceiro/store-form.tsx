@@ -86,6 +86,10 @@ export function StoreForm({ store, onSaved }: { store: OwnStore | null; onSaved:
     });
   }
 
+  const review =
+    store?.status === "active" &&
+    (f.name.trim() !== store.name || !!address.coords || (["street", "number", "city", "state"] as const).some((k) => address[k].trim() !== store[k]));
+
   const section = "flex flex-col gap-4 rounded-2xl border border-line bg-white p-5";
   return (
     <form onSubmit={submit} className="flex flex-col gap-5">
@@ -148,6 +152,12 @@ export function StoreForm({ store, onSaved }: { store: OwnStore | null; onSaved:
       {saved && !error && (
         <p role="status" className="text-sm font-semibold text-teal-deep">
           Dados salvos.
+        </p>
+      )}
+      {review && (
+        <p role="status" className="rounded-xl border border-line bg-white p-4 text-sm">
+          <strong className="font-semibold">Mudar o nome ou o endereço exige nova aprovação.</strong> O restaurante fecha até a CITmax conferir os dados. Se você usou
+          a localização do aparelho e o lugar é o mesmo, ele continua aberto.
         </p>
       )}
       <Button type="submit" busy={busy}>
