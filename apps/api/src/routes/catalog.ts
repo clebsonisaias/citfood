@@ -1,14 +1,16 @@
 import type { FastifyInstance } from "fastify";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { addresses, menuCategories, products, stores, type Database } from "@citfood/db";
-import { addressInputSchema, openStatus, resolveMeal } from "@citfood/shared";
-import { dailyMenuOf } from "../services/daily-menu.js";
+import { addressInputSchema, openStatus, planDays, resolveMeal, slotMinutes, storeTimeZone } from "@citfood/shared";
+import { dailyMenuOf, schedulableDays } from "../services/daily-menu.js";
 import type { Geocoder } from "../services/geocoder.js";
 import { GeocoderUnavailableError } from "../services/geocoder.js";
 import { HttpError, parse, parseId, resolveDeliveryPoint } from "../services/http.js";
 import { deliveryQuote, ownAddress, type AddressRow, type StoreRow } from "../services/quote.js";
 
 const MAX_ADDRESSES = 10;
+/** Só avisa "restam N" quando está acabando. */
+const LOW_PORTIONS = 5;
 
 const publicAddress = ({ userId: _u, lat: _la, lng: _ln, createdAt: _c, ...a }: AddressRow) => a;
 
@@ -30,6 +32,8 @@ const publicStore = (s: StoreRow, to: AddressRow | null) => {
     hours: s.hours,
     minOrder: s.minOrder,
     etaMinutes: s.etaMinutes,
+    /** Aceita marmita agendada, mesmo fechada agora. */
+    schedules: !!s.scheduling,
     feeFrom: Math.min(s.feeBase, ...s.neighborhoodFees.map((f) => f.fee)),
     delivery: to ? deliveryQuote(s, to) : null,
   };
@@ -77,14 +81,18 @@ export async function catalogRoutes(app: FastifyInstance, opts: { db: Database; 
     };
   });
 
-  app.get<{ Params: { slug: string }; Querystring: { addressId?: string } }>("/stores/:slug", async (req) => {
+  /** `day` mostra o cardápio de outro dia, para agendar; sem ele, o de hoje. */
+  app.get<{ Params: { slug: string }; Querystring: { addressId?: string; day?: string } }>("/stores/:slug", async (req) => {
     const [store] = await db
       .select()
       .from(stores)
       .where(and(eq(stores.slug, req.params.slug), eq(stores.status, "active")));
     if (!store) throw new HttpError(404, "STORE_NOT_FOUND");
     const to = await destination(req.user?.id, req.query.addressId);
-    const [menu, daily] = await Promise.all([loadMenu(db, store.id), dailyMenuOf(db, store)]);
+    const days = await schedulableDays(db, store);
+    const { day } = req.query;
+    if (day && !days.some((d) => d.day === day)) throw new HttpError(409, "DAY_UNAVAILABLE");
+    const [menu, daily] = await Promise.all([loadMenu(db, store.id), dailyMenuOf(db, store, day)]);
     const hasMeals = menu.some((c) => c.products.some((p) => p.mealRules.length > 0));
     return {
       store: publicStore(store, to),
@@ -97,7 +105,20 @@ export async function catalogRoutes(app: FastifyInstance, opts: { db: Database; 
             return { ...item, isMeal: mealRules.length > 0 };
           }),
         })),
-      /** O que sai hoje na marmita; lista vazia = ainda não publicado, null = a loja não tem marmita. */
+      /** Comidas do dia que estão acabando, pelo id da opção. */
+      left: Object.fromEntries([...daily.left].filter(([id, n]) => n > 0 && n <= LOW_PORTIONS && daily.itemIds.has(id))),
+      schedule:
+        hasMeals && store.scheduling
+          ? {
+              days,
+              minutes: slotMinutes(store.scheduling),
+              leadMinutes: store.scheduling.leadMinutes,
+              groups: store.scheduling.groups,
+              planDiscount: store.scheduling.planDiscount,
+              planDays: store.scheduling.planDiscount ? planDays(store.scheduling, new Date(), storeTimeZone(store.state)) : [],
+            }
+          : null,
+      /** O que sai no dia na marmita; lista vazia = ainda não publicado, null = a loja não tem marmita. */
       today: hasMeals
         ? daily.groups.flatMap((g) => {
             const items = g.options.filter((o) => daily.itemIds.has(o.id)).map((o) => o.name);

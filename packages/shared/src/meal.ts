@@ -17,7 +17,23 @@ export const mealGroupInputSchema = z.object({
   options: optionListSchema,
 });
 
-export const dailyMenuInputSchema = z.object({ itemIds: z.array(z.uuid()).max(400) });
+export const dailyMenuInputSchema = z.object({
+  itemIds: z.array(z.uuid()).max(400),
+  /** Total de porções do dia por comida (D-041); comida ausente = sem limite. Sem o campo, fica o que já estava. */
+  portions: z.record(z.uuid(), z.number().int().min(0).max(9999)).optional(),
+});
+export type Portions = Record<string, number>;
+
+/** Porções que restam por comida limitada: total do dia menos o que já está em pedidos. */
+export const portionsLeft = (portions: Portions, sold: ReadonlyMap<string, number>) =>
+  new Map(Object.entries(portions).map(([id, total]) => [id, Math.max(0, total - (sold.get(id) ?? 0))]));
+
+/** Porções de cada comida que os itens usam: cada unidade da marmita leva uma porção de cada escolha. */
+export function portionsUsed(lines: readonly { quantity: number; optionIds: readonly string[] }[]): Map<string, number> {
+  const used = new Map<string, number>();
+  for (const l of lines) for (const id of l.optionIds) used.set(id, (used.get(id) ?? 0) + l.quantity);
+  return used;
+}
 
 /** Até quantos dias à frente a loja pode deixar o cardápio pronto (hoje incluído). */
 export const DAILY_MENU_DAYS = 7;

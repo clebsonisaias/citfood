@@ -37,9 +37,11 @@ import {
 import { dailyMenuEditor, dailyMenuOf, editableDays, mealGroupsOf } from "../services/daily-menu.js";
 import type { Geocoder } from "../services/geocoder.js";
 import { HttpError, parse, parseId, resolveCoords } from "../services/http.js";
+import { ownStoreOf } from "../services/own-store.js";
+import { FINISHED } from "../services/place-order.js";
 import type { StoreRow } from "../services/quote.js";
 import { loadMenu } from "./catalog.js";
-import { FINISHED, orderView, withItems } from "./orders.js";
+import { orderView, withItems } from "./orders.js";
 
 const MAX_CATEGORIES = 40;
 const MAX_PRODUCTS = 400;
@@ -79,11 +81,7 @@ export async function merchantRoutes(app: FastifyInstance, opts: { db: Database;
   const owner = { preHandler: app.requireUser };
   const merchant = { preHandler: app.requireRole("merchant") };
 
-  async function ownStore(req: FastifyRequest): Promise<StoreRow> {
-    const [store] = await db.select().from(stores).where(eq(stores.ownerId, req.user!.id));
-    if (!store) throw new HttpError(404, "NO_STORE");
-    return store;
-  }
+  const ownStore = (req: FastifyRequest) => ownStoreOf(db, req);
 
   async function storeColumns(input: StoreInput, current?: StoreRow) {
     const { address, ...fields } = input;
@@ -296,13 +294,15 @@ export async function merchantRoutes(app: FastifyInstance, opts: { db: Database;
     const wanted = new Set(input.itemIds);
     // Itens apagados em outra tela saem da lista em silêncio.
     const itemIds = groups.flatMap((g) => g.options.map((o) => o.id)).filter((id) => wanted.has(id));
+    const kept = new Set(itemIds);
+    const portions = input.portions && Object.fromEntries(Object.entries(input.portions).filter(([id]) => kept.has(id)));
     if (itemIds.length === 0)
       await db.delete(dailyMenus).where(and(eq(dailyMenus.storeId, store.id), eq(dailyMenus.day, day)));
     else
       await db
         .insert(dailyMenus)
-        .values({ storeId: store.id, day, itemIds })
-        .onConflictDoUpdate({ target: [dailyMenus.storeId, dailyMenus.day], set: { itemIds, updatedAt: new Date() } });
+        .values({ storeId: store.id, day, itemIds, portions })
+        .onConflictDoUpdate({ target: [dailyMenus.storeId, dailyMenus.day], set: { itemIds, portions, updatedAt: new Date() } });
     return { day, itemIds };
   });
 

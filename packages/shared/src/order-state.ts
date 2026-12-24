@@ -58,3 +58,10 @@ export class InvalidTransitionError extends Error {
 export function assertTransition(from: OrderStatus, to: OrderStatus, actor: Actor): void {
   if (!canTransition(from, to, actor)) throw new InvalidTransitionError(from, to, actor);
 }
+
+/**
+ * O cliente cancela sozinho até o aceite. Um pedido agendado (D-040) pode ser cancelado mesmo aceito, até o prazo
+ * da loja (`respondBy`), porque o preparo ainda não começou.
+ */
+export const customerCanCancel = (o: { status: OrderStatus; scheduledFor: Date | null; respondBy: Date }, now: Date) =>
+  canTransition(o.status, "CANCELLED", "customer") || (o.status === "ACCEPTED" && !!o.scheduledFor && now < o.respondBy);

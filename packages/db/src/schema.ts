@@ -24,7 +24,9 @@ import {
   type MenuOption,
   type NeighborhoodFee,
   type OptionGroup,
+  type Portions,
   type PricedLine,
+  type Scheduling,
   type Shift,
 } from "@citfood/shared";
 
@@ -149,6 +151,8 @@ export const stores = pgTable(
     neighborhoodFees: jsonb("neighborhood_fees").$type<NeighborhoodFee[]>().notNull().default([]),
     /** Limites do alerta de atraso; null = padrão. */
     lateLimits: jsonb("late_limits").$type<LateLimits>(),
+    /** Entrega agendada, plano semanal e pedido de empresa (D-040); null = a loja não agenda. */
+    scheduling: jsonb("scheduling").$type<Scheduling>(),
     commissionBps: integer("commission_bps").notNull().default(0),
     /** Número do último pedido da loja (sequência por loja). */
     lastOrderNumber: integer("last_order_number").notNull().default(0),
@@ -228,9 +232,40 @@ export const dailyMenus = pgTable(
       .references(() => stores.id, { onDelete: "cascade" }),
     day: date("day").notNull(),
     itemIds: jsonb("item_ids").$type<string[]>().notNull(),
+    /** Total de porções do dia por comida; ausente = sem limite. O que já saiu vem dos pedidos (D-041). */
+    portions: jsonb("portions").$type<Portions>().notNull().default({}),
     updatedAt: updatedAt(),
   },
   (t) => [primaryKey({ columns: [t.storeId, t.day] })],
+);
+
+/**
+ * Plano semanal (D-042): dias combinados e preço travado. Cada dia vira um pedido agendado quando o cliente monta a
+ * marmita; o pagamento é na entrega de cada uma.
+ */
+export const mealPlans = pgTable(
+  "meal_plans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storeId: uuid("store_id")
+      .notNull()
+      .references(() => stores.id),
+    customerId: uuid("customer_id")
+      .notNull()
+      .references(() => users.id),
+    productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
+    productName: text("product_name").notNull(),
+    /** Preço de cada marmita já com o desconto; adicionais são somados na montagem. */
+    unitPrice: integer("unit_price").notNull(),
+    fullPrice: integer("full_price").notNull(),
+    days: jsonb("days").$type<string[]>().notNull(),
+    lastDay: date("last_day").notNull(),
+    /** Horário preferido, em minutos desde a meia-noite. */
+    minute: integer("minute").notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("meal_plans_store_idx").on(t.storeId, t.lastDay), index("meal_plans_customer_idx").on(t.customerId, t.lastDay)],
 );
 
 export const orderStatusEnum = pgEnum("order_status", ORDER_STATUSES);
@@ -264,6 +299,13 @@ export const orders = pgTable(
     etaMinutes: integer("eta_minutes").notNull(),
     /** Sem resposta da loja até aqui, o pedido é recusado pelo sistema. */
     respondBy: timestamp("respond_by", { withTimezone: true }).notNull(),
+    /** Início da janela de entrega; null = o quanto antes. */
+    scheduledFor: timestamp("scheduled_for", { withTimezone: true }),
+    /** Dia do cardápio usado: soma as porções vendidas e o que a cozinha prepara. */
+    menuDay: date("menu_day"),
+    planId: uuid("plan_id").references(() => mealPlans.id),
+    /** Nome da empresa, em pedido feito por várias pessoas. */
+    groupName: text("group_name"),
     cancelReason: text("cancel_reason"),
     idempotencyKey: uuid("idempotency_key").notNull(),
     createdAt: createdAt(),
@@ -275,6 +317,11 @@ export const orders = pgTable(
     index("orders_customer_idx").on(t.customerId, t.createdAt),
     index("orders_store_idx").on(t.storeId, t.createdAt),
     index("orders_phone_idx").on(t.customerPhone),
+    index("orders_menu_day_idx").on(t.storeId, t.menuDay),
+    /** Uma marmita por dia do plano; recusada ou cancelada, o dia pode ser montado de novo. */
+    uniqueIndex("orders_plan_day_uq")
+      .on(t.planId, t.menuDay)
+      .where(sql`${t.planId} is not null and ${t.status} not in ('REJECTED', 'CANCELLED', 'EXPIRED')`),
     index("orders_unanswered_idx").on(t.respondBy).where(sql`${t.status} = 'PLACED'`),
     check("orders_total_ck", sql`${t.total} = ${t.subtotal} + ${t.deliveryFee}`),
     check("orders_change_ck", sql`${t.changeFor} is null or ${t.changeFor} >= ${t.total}`),
@@ -296,9 +343,60 @@ export const orderItems = pgTable(
     unitPrice: integer("unit_price").notNull(),
     total: integer("total").notNull(),
     options: jsonb("options").$type<PricedLine["options"]>().notNull(),
+    /** Comidas da marmita, pelo id do cardápio do dia: cada unidade gasta uma porção de cada. */
+    foodIds: jsonb("food_ids").$type<string[]>().notNull().default([]),
     notes: text("notes"),
+    /** De quem é a marmita, em pedido de empresa. */
+    person: text("person"),
   },
   (t) => [index("order_items_order_idx").on(t.orderId)],
+);
+
+export const groupStatusEnum = pgEnum("group_status", ["open", "sent", "cancelled"]);
+
+/** Pedido de empresa (D-043): cada pessoa monta a sua pelo link, e o organizador envia tudo num pedido só. */
+export const groupOrders = pgTable(
+  "group_orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Segredo do link: quem tem o link pode incluir uma marmita. */
+    token: text("token").notNull(),
+    storeId: uuid("store_id")
+      .notNull()
+      .references(() => stores.id),
+    organizerId: uuid("organizer_id")
+      .notNull()
+      .references(() => users.id),
+    title: text("title").notNull(),
+    scheduledFor: timestamp("scheduled_for", { withTimezone: true }).notNull(),
+    menuDay: date("menu_day").notNull(),
+    status: groupStatusEnum("status").notNull().default("open"),
+    orderId: uuid("order_id").references(() => orders.id),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("group_orders_token_uq").on(t.token), index("group_orders_organizer_idx").on(t.organizerId, t.scheduledFor)],
+);
+
+export const groupEntries = pgTable(
+  "group_entries",
+  {
+    /** Também é a chave de quem incluiu: só essa pessoa e o organizador conhecem. */
+    id: uuid("id").primaryKey().defaultRandom(),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => groupOrders.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    productName: text("product_name").notNull(),
+    quantity: integer("quantity").notNull(),
+    optionIds: jsonb("option_ids").$type<string[]>().notNull(),
+    optionNames: jsonb("option_names").$type<string[]>().notNull(),
+    notes: text("notes"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("group_entries_group_idx").on(t.groupId, t.createdAt)],
 );
 
 export const orderEvents = pgTable(

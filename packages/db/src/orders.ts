@@ -1,5 +1,5 @@
 import { and, countDistinct, eq, gt, gte, lte } from "drizzle-orm";
-import { assertTransition, manualOpen, type Actor, type OrderStatus } from "@citfood/shared";
+import { assertTransition, customerCanCancel, manualOpen, type Actor, type OrderStatus } from "@citfood/shared";
 import type { Database } from "./client.js";
 import { ORDER_TOPIC, type OrderEventPayload } from "./outbox.js";
 import { orderEvents, orders, outbox, stores } from "./schema.js";
@@ -38,7 +38,8 @@ export async function transitionOrder(
     if (!order) return null;
     if (input.scope?.storeId && order.storeId !== input.scope.storeId) return null;
     if (input.scope?.customerId && order.customerId !== input.scope.customerId) return null;
-    assertTransition(order.status, input.to, input.actor);
+    if (!(input.to === "CANCELLED" && input.actor === "customer" && customerCanCancel(order, new Date())))
+      assertTransition(order.status, input.to, input.actor);
     const [updated] = await tx
       .update(orders)
       .set({

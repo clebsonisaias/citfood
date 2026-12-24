@@ -632,7 +632,7 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)("catálogo e pedidos", () => {
     const renamed = await shop.owner.call("PUT", `/merchant/meal-groups/${group.id}`, { name: "Feijões", options: [{ id: item, name: "Feijão preto", price: 0 }] });
     expect(renamed.body.group.options[0].id).toBe(item);
     await conn.sql`insert into daily_menus (store_id, day, item_ids) values (${shop.store.id}, '2020-01-01', ${JSON.stringify([item])}::text::jsonb)`;
-    expect((await shop.owner.call("GET", "/merchant/store")).body.daily.previous).toEqual({ day: "2020-01-01", itemIds: [item] });
+    expect((await shop.owner.call("GET", "/merchant/store")).body.daily.previous).toEqual({ day: "2020-01-01", itemIds: [item], portions: {} });
 
     // Loja só de marmita não abre sem o cardápio de hoje.
     await shop.owner.call("DELETE", `/merchant/products/${shop.productId}`);
@@ -642,6 +642,225 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)("catálogo e pedidos", () => {
     expect((await shop.owner.call("POST", "/merchant/store/open", { open: true })).status).toBe(200);
     await shop.owner.call("DELETE", `/merchant/products/${mealId}`);
     expect((await shop.owner.call("DELETE", `/merchant/meal-groups/${group.id}`)).status).toBe(204);
+  });
+
+  /**
+   * Loja com a Marmita P (R$ 18,00: um feijão e uma proteína) que entrega agendado todos os dias, das 4:00 às 23:59,
+   * com o cardápio de amanhã publicado.
+   */
+  async function lunchStore(over: object = {}) {
+    const shop = await openStore();
+    const group = async (name: string, ...names: string[]) =>
+      (await shop.owner.call("POST", "/merchant/meal-groups", { name, options: names.map((n) => ({ name: n, price: 0 })) })).body.group;
+    const beans = await group("Feijão", "Feijão preto", "Feijão carioca");
+    const protein = await group("Proteína", "Frango", "Bife");
+    const [preto, carioca] = beans.options.map((o: { id: string }) => o.id) as [string, string];
+    const [frango, bife] = protein.options.map((o: { id: string }) => o.id) as [string, string];
+    const meal = (await shop.owner.call("POST", "/merchant/products", {
+      categoryId: shop.productInput.categoryId,
+      name: "Marmita P",
+      price: 1800,
+      mealRules: [{ groupId: beans.id, min: 1, max: 1 }, { groupId: protein.id, min: 1, max: 1 }],
+    })).body.product.id as string;
+    const scheduling = { days: [0, 1, 2, 3, 4, 5, 6], from: 240, to: 1439, leadMinutes: 60, planDiscount: 10, groups: true, ...over };
+    expect((await shop.owner.call("PUT", "/merchant/store/scheduling", { scheduling })).status).toBe(200);
+    const days = (await shop.owner.call("GET", "/merchant/store")).body.daily.days.map((d: { day: string }) => d.day) as string[];
+    const publish = (day: string, itemIds: string[], portions?: object) =>
+      shop.owner.call("PUT", `/merchant/daily-menu/${day}`, { itemIds, portions });
+    const tomorrow = days[1]!;
+    await publish(tomorrow, [preto, carioca, frango, bife]);
+    const slot = async (day = tomorrow) => {
+      const { schedule } = (await as("")("GET", `/stores/${shop.store.slug}`)).body;
+      return schedule.days.find((d: { day: string }) => d.day === day).slots[16] as string;
+    };
+    return { ...shop, meal, preto, carioca, frango, bife, days, tomorrow, publish, slot };
+  }
+  const one = (productId: string, ...optionIds: string[]) => [{ productId, quantity: 1, optionIds }];
+
+  it("agendada: pede com a loja fechada para um dia com cardápio, e cancela até o prazo mesmo aceita", async () => {
+    const shop = await lunchStore();
+    const ana = await customerWithAddress();
+    await shop.owner.call("POST", "/merchant/store/open", { open: false });
+    const scheduledFor = await shop.slot();
+    const place = async (over: object = {}) =>
+      (await ana.call("POST", "/orders", orderInput(shop, ana.addressId, { items: one(shop.meal, shop.preto, shop.frango), expectedTotal: 2500, scheduledFor, ...over }))).body;
+
+    const seen = (await ana.call("GET", `/stores/${shop.store.slug}`)).body;
+    expect(seen.schedule.days.map((d: { day: string }) => d.day)).toEqual([shop.tomorrow]);
+    expect((await ana.call("GET", `/stores/${shop.store.slug}?day=${shop.tomorrow}`)).body.menu[0].products[1]).toMatchObject({ available: true, isMeal: true });
+    expect((await ana.call("GET", `/stores/${shop.store.slug}?day=${shop.days[2]}`)).body.error).toBe("DAY_UNAVAILABLE");
+
+    expect((await place({ scheduledFor: null })).error).toBe("STORE_CLOSED");
+    expect((await place({ scheduledFor: new Date(Date.parse(scheduledFor) + 60_000).toISOString() })).error).toBe("SLOT_UNAVAILABLE");
+    expect((await place({ scheduledFor: new Date(Date.parse(scheduledFor) - 7 * 86_400_000).toISOString() })).error).toBe("SLOT_UNAVAILABLE");
+    // Dia sem cardápio publicado e pedido sem marmita não são agendados.
+    expect((await place({ scheduledFor: new Date(Date.parse(scheduledFor) + 86_400_000).toISOString() })).error).toBe("PRODUCT_UNAVAILABLE");
+    expect((await place({ items: one(shop.productId, shop.big), expectedTotal: 2800 })).error).toBe("SCHEDULE_NEEDS_MEAL");
+
+    const { id } = (await place()).order;
+    const board = (await shop.owner.call("GET", "/merchant/orders")).body.orders[0];
+    expect(board).toMatchObject({ status: "PLACED", scheduledFor });
+    expect(Date.parse(board.respondBy)).toBe(Date.parse(scheduledFor) - 60 * 60_000);
+    expect(await rejectUnansweredOrders(conn.db, new Date(Date.now() + 9 * 60_000))).toBe(0);
+
+    await shop.owner.call("POST", `/merchant/orders/${id}/status`, { to: "ACCEPTED" });
+    expect((await ana.call("GET", `/orders/${id}`)).body.order.canCancel).toBe(true);
+    await conn.sql`update orders set respond_by = now() - interval '1 second'`;
+    expect((await ana.call("GET", `/orders/${id}`)).body.order.canCancel).toBe(false);
+    expect((await ana.call("POST", `/orders/${id}/cancel`)).body.error).toBe("INVALID_TRANSITION");
+    await conn.sql`update orders set respond_by = now() + interval '1 hour'`;
+    expect((await ana.call("POST", `/orders/${id}/cancel`)).body).toEqual({ status: "CANCELLED" });
+  });
+
+  it("agendada sem resposta até o prazo é recusada; loja sem agendamento não aceita", async () => {
+    const shop = await lunchStore();
+    const ana = await customerWithAddress();
+    const scheduledFor = await shop.slot();
+    const input = () => orderInput(shop, ana.addressId, { items: one(shop.meal, shop.preto, shop.frango), expectedTotal: 2500, scheduledFor });
+    const { id } = (await ana.call("POST", "/orders", input())).body.order;
+    expect(await rejectUnansweredOrders(conn.db, new Date(Date.parse(scheduledFor) - 59 * 60_000))).toBe(1);
+    expect((await ana.call("GET", `/orders/${id}`)).body.order.status).toBe("REJECTED");
+    await shop.owner.call("PUT", "/merchant/store/scheduling", { scheduling: null });
+    expect((await ana.call("POST", "/orders", input())).body.error).toBe("SLOT_UNAVAILABLE");
+    expect((await ana.call("GET", `/stores/${shop.store.slug}`)).body.schedule).toBeNull();
+    expect((await ana.call("PUT", "/merchant/store/scheduling", { scheduling: null })).status).toBe(404);
+    expect((await ana.call("GET", "/merchant/agenda")).status).toBe(403);
+  });
+
+  it("porções: não vende além do total, nem com pedidos simultâneos, e o cancelamento devolve", async () => {
+    const shop = await lunchStore();
+    const all = [shop.preto, shop.carioca, shop.frango, shop.bife];
+    const saved = await shop.publish(shop.tomorrow, all, { [shop.preto]: 3, [randomUUID()]: 9 });
+    expect(saved.status).toBe(200);
+    const scheduledFor = await shop.slot();
+    const people = [];
+    for (const n of ["Ana", "Bia", "Cid", "Davi", "Eva"]) people.push(await customerWithAddress(n));
+    const place = async (i: number, quantity = 1, food = shop.preto) =>
+      (await people[i]!.call("POST", "/orders", orderInput(shop, people[i]!.addressId, {
+        items: [{ productId: shop.meal, quantity, optionIds: [food, shop.frango] }],
+        expectedTotal: 1800 * quantity + 700, changeFor: null, phone: `1190000000${i}`, scheduledFor,
+      }))).body;
+    expect(await place(0, 4)).toMatchObject({ error: "PORTIONS_LEFT", name: "Feijão preto", left: 3 });
+    const res = await Promise.all([0, 1, 2, 3, 4].map((i) => place(i)));
+    expect(res.filter((r) => r.order)).toHaveLength(3);
+    expect(res.filter((r) => r.error).map((r) => r.error)).toEqual(["OPTIONS_INVALID", "OPTIONS_INVALID"]);
+
+    const options = async () =>
+      (await as("")("GET", `/stores/${shop.store.slug}?day=${shop.tomorrow}`)).body.menu[0].products[1].optionGroups[0].options.map((o: { name: string }) => o.name);
+    expect(await options()).toEqual(["Feijão carioca"]);
+    const day = async () => (await shop.owner.call("GET", "/merchant/store")).body.daily.days[1];
+    expect(await day()).toMatchObject({ portions: { [shop.preto]: 3 }, sold: { [shop.preto]: 3, [shop.frango]: 3 } });
+
+    const winner = res.findIndex((r) => r.order);
+    await people[winner]!.call("POST", `/orders/${res[winner].order.id}/cancel`);
+    expect(await options()).toEqual(["Feijão preto", "Feijão carioca"]);
+    expect((await as("")("GET", `/stores/${shop.store.slug}?day=${shop.tomorrow}`)).body.left).toEqual({ [shop.preto]: 1 });
+    // Publicar sem o campo mantém os limites; mandar vazio tira.
+    await shop.publish(shop.tomorrow, all);
+    expect((await day()).portions).toEqual({ [shop.preto]: 3 });
+    await shop.publish(shop.tomorrow, all, {});
+    expect((await day()).portions).toEqual({});
+
+    const agenda = (await shop.owner.call("GET", `/merchant/agenda?day=${shop.tomorrow}`)).body;
+    expect(agenda).toMatchObject({
+      items: [{ name: "Marmita P", quantity: 2 }],
+      foods: [{ group: "Feijão", items: [{ name: "Feijão preto", quantity: 2 }] }, { group: "Proteína", items: [{ name: "Frango", quantity: 2 }] }],
+      slots: [{ scheduledFor, orders: 2, items: 2 }],
+    });
+    expect(agenda.days[1]).toEqual({ day: shop.tomorrow, orders: 2 });
+  });
+
+  it("plano semanal: trava o preço, um pedido por dia e só para o dono do plano", async () => {
+    const shop = await lunchStore();
+    const ana = await customerWithAddress();
+    const bia = await customerWithAddress("Bia");
+    await withHistory(shop, ana.id);
+    const days = shop.days.slice(1, 6);
+    const create = (over: object = {}, who = ana) =>
+      who.call("POST", "/plans", { storeId: shop.store.id, productId: shop.meal, days, minute: 720, expectedPrice: 1620, ...over });
+    expect((await create({ expectedPrice: 1800 })).body).toMatchObject({ error: "PRICE_CHANGED", unitPrice: 1620 });
+    expect((await create({ productId: shop.productId })).body.error).toBe("PRODUCT_UNAVAILABLE");
+    expect((await create({ minute: 721 })).body.error).toBe("SLOT_UNAVAILABLE");
+    expect((await create({ days: [...days.slice(1), "2020-01-01"] })).body.error).toBe("SLOT_UNAVAILABLE");
+    const { id: planId } = (await create()).body.plan;
+    expect((await create()).body.error).toBe("PLAN_ACTIVE");
+    // O preço do cardápio sobe depois: o plano continua no valor combinado.
+    await conn.sql`update products set price = 2500 where id = ${shop.meal}`;
+
+    const plan = async () => (await ana.call("GET", `/plans/${planId}`)).body.plan;
+    expect((await plan()).days.map((d: { state: string }) => d.state)).toEqual(["open", "waiting", "waiting", "waiting", "waiting"]);
+    for (const d of days.slice(1)) await shop.publish(d, [shop.preto, shop.frango]);
+    const slots = Object.fromEntries((await plan()).days.map((d: { day: string; slots: string[] }) => [d.day, d.slots[16]]));
+    const order = async (day: string, over: object = {}, who = ana) =>
+      (await who.call("POST", "/orders", orderInput(shop, who.addressId, {
+        items: one(shop.meal, shop.preto, shop.frango), expectedTotal: 2320, changeFor: null, planId, scheduledFor: slots[day], ...over,
+      }))).body;
+    expect((await order(days[0]!, {}, bia)).error).toBe("PLAN_NOT_FOUND");
+    expect((await bia.call("GET", `/plans/${planId}`)).status).toBe(404);
+    expect((await order(days[0]!, { items: [{ productId: shop.meal, quantity: 2, optionIds: [shop.preto, shop.frango] }] })).error).toBe("PLAN_ONE_PER_DAY");
+    expect((await order(days[0]!, { scheduledFor: null })).error).toBe("PLAN_DAY_INVALID");
+    // Os cinco dias cabem, mesmo com o limite de três pedidos avulsos em andamento.
+    const ids = [];
+    for (const d of days) {
+      const r = await order(d);
+      expect(r.order.status).toBe("PLACED");
+      ids.push(r.order.id);
+    }
+    expect((await order(days[0]!)).error).toBe("PLAN_DAY_USED");
+    expect((await plan()).days.every((d: { state: string }) => d.state === "ordered")).toBe(true);
+    await ana.call("POST", `/orders/${ids[0]}/cancel`);
+    expect((await plan()).days[0].state).toBe("open");
+
+    const agenda = (await shop.owner.call("GET", `/merchant/agenda?day=${days[0]}`)).body;
+    expect(agenda).toMatchObject({ plansWaiting: 1, plans: [{ customerName: "Ana", made: days.slice(1) }] });
+    expect((await bia.call("POST", `/plans/${planId}/end`)).status).toBe(404);
+    expect((await shop.owner.call("POST", `/plans/${planId}/end`)).status).toBe(200);
+    expect((await order(days[0]!)).error).toBe("PLAN_DAY_INVALID");
+    expect((await ana.call("GET", "/plans")).body.plans).toEqual([]);
+    expect((await create({ expectedPrice: 2250 })).status).toBe(201);
+  });
+
+  it("pedido de empresa: cada pessoa inclui a sua sem conta e só o organizador vê tudo e envia", async () => {
+    const shop = await lunchStore();
+    const ana = await customerWithAddress();
+    const bia = await customerWithAddress("Bia");
+    const scheduledFor = await shop.slot();
+    const { token } = (await ana.call("POST", "/groups", { storeId: shop.store.id, title: "CITmax", scheduledFor })).body.group;
+    const url = `/groups/${token}`;
+    const guest = as("");
+    const add = (name: string, ...optionIds: string[]) => guest("POST", `${url}/entries`, { name, productId: shop.meal, quantity: 1, optionIds });
+
+    expect((await ana.call("POST", `${url}/quote`, { addressId: ana.addressId })).body.error).toBe("GROUP_EMPTY");
+    expect((await add("Léo", shop.preto)).body.error).toBe("OPTIONS_INVALID");
+    const leo = (await add("Léo", shop.preto, shop.frango)).body.entry.id as string;
+    const mel = (await add("Mel", shop.carioca, shop.bife)).body.entry.id as string;
+    const seen = (await guest("GET", `${url}?mine=${leo}`)).body.group;
+    expect(seen).toMatchObject({ title: "CITmax", isOrganizer: false, count: 2, acceptsEntries: true, orderId: null });
+    expect(seen.entries.map((e: { name: string }) => e.name)).toEqual(["Léo"]);
+    expect((await guest("GET", "/groups/outro-token")).status).toBe(404);
+    for (const [path, body] of [["quote", { addressId: bia.addressId }], ["send", { addressId: bia.addressId, phone: "98988887777", expectedTotal: 1 }], ["cancel", {}]] as const) {
+      expect((await guest("POST", `${url}/${path}`, body)).status).toBe(401);
+      expect((await bia.call("POST", `${url}/${path}`, body)).body.error).toBe("GROUP_NOT_FOUND");
+    }
+
+    // O bife acabou: o organizador vê qual marmita precisa ser trocada.
+    await shop.publish(shop.tomorrow, [shop.preto, shop.carioca, shop.frango]);
+    const own = async () => (await ana.call("GET", url)).body.group;
+    expect((await own()).entries.map((e: { problem: string | null }) => e.problem)).toEqual([null, "OPTIONS_INVALID"]);
+    expect((await ana.call("POST", `${url}/quote`, { addressId: ana.addressId })).body.error).toBe("OPTIONS_INVALID");
+    expect((await guest("DELETE", `${url}/entries/${mel}`)).status).toBe(204);
+    await add("Mel", shop.carioca, shop.frango);
+    expect((await ana.call("POST", `${url}/quote`, { addressId: ana.addressId })).body).toMatchObject({ subtotal: 3600, total: 4300 });
+
+    const body = { addressId: ana.addressId, phone: "98988887777", changeFor: 5000, expectedTotal: 4300 };
+    const sent = await Promise.all([1, 2, 3].map(() => ana.call("POST", `${url}/send`, body)));
+    expect(new Set(sent.map((r) => r.body.order.id)).size).toBe(1);
+    const board = (await shop.owner.call("GET", "/merchant/orders")).body.orders;
+    expect(board).toHaveLength(1);
+    expect(board[0]).toMatchObject({ groupName: "CITmax", scheduledFor, items: [{ person: "Léo" }, { person: "Mel" }] });
+    expect((await add("Tarde", shop.preto, shop.frango)).body.error).toBe("GROUP_CLOSED");
+    expect((await guest("DELETE", `${url}/entries/${leo}`)).body.error).toBe("GROUP_CLOSED");
+    expect((await own()).status).toBe("sent");
   });
 
   it("avisa a loja e o cliente em tempo real, e só eles", async () => {
