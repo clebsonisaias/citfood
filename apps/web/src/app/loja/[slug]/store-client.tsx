@@ -12,6 +12,8 @@ import { chosenAddress } from "@/lib/storage";
 interface Data {
   store: PublicStore;
   menu: MenuCategory[];
+  /** Comidas de hoje da marmita: vazio = ainda não publicado; null = loja sem marmita. */
+  today: { name: string; items: string[] }[] | null;
 }
 
 function groupRule(min: number, max: number) {
@@ -71,7 +73,9 @@ function ProductDialog({ store, product, onClose }: { store: PublicStore; produc
             <fieldset key={g.id} className="flex flex-col gap-1">
               <legend className="mb-1 font-semibold">
                 {g.name}{" "}
-                <span className={`text-sm font-normal ${missing && count < g.min ? "text-red-700" : "text-muted"}`}>{groupRule(g.min, g.max)}</span>
+                <span className={`text-sm font-normal ${missing && count < g.min ? "text-red-700" : "text-muted"}`}>{groupRule(g.min, g.max)}
+                  {g.max > 1 && ` · ${count} de ${g.max}`}
+                </span>
               </legend>
               {g.options.map((o) => {
                 const on = chosen.includes(o.id);
@@ -188,7 +192,7 @@ export function StoreClient({ slug }: { slug: string }) {
       </>
     );
 
-  const { store: s, menu } = data;
+  const { store: s, menu, today } = data;
   return (
     <>
       <PageHeader title={s.name} back="/" />
@@ -210,6 +214,25 @@ export function StoreClient({ slug }: { slug: string }) {
       </section>
       <div className="flex flex-col gap-7 px-5 pt-6">
         {menu.length === 0 && <EmptyState title="Cardápio em preparação" text="Este restaurante ainda não publicou itens." />}
+        {today && (
+          <section aria-labelledby="hoje" className="rounded-2xl border border-line bg-white p-4">
+            <h2 id="hoje" className="mb-2 text-lg font-semibold">
+              Na marmita de hoje
+            </h2>
+            {today.length === 0 ? (
+              <p className="text-sm text-muted">O cardápio de hoje ainda não foi publicado.</p>
+            ) : (
+              <dl className="flex flex-col gap-2 text-sm">
+                {today.map((g) => (
+                  <div key={g.name}>
+                    <dt className="font-semibold">{g.name}</dt>
+                    <dd className="text-muted">{g.items.join(", ")}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </section>
+        )}
         {menu.map((c) => (
           <section key={c.id} aria-labelledby={c.id}>
             <h2 id={c.id} className="mb-3 text-lg font-semibold">
@@ -226,7 +249,7 @@ export function StoreClient({ slug }: { slug: string }) {
                   >
                     <span className="font-semibold">{p.name}</span>
                     {p.description && <span className="text-sm text-muted">{p.description}</span>}
-                    <span className="text-sm font-semibold text-teal-deep">{p.available ? formatBRL(p.price) : "Esgotado"}</span>
+                    <span className="text-sm font-semibold text-teal-deep">{!p.available ? (p.isMeal ? "Indisponível hoje" : "Esgotado") : p.isMeal ? `Montar por ${formatBRL(p.price)}` : formatBRL(p.price)}</span>
                   </button>
                 </li>
               ))}

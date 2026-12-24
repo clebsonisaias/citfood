@@ -13,6 +13,9 @@
 3. Cadastrar o restaurante em `/parceiro`, aprovar e definir a comissão em `/admin`, abrir a loja e deixar o quadro aberto.
 4. Conferir em produção: CEP, localização do endereço e som no aparelho da loja.
 
+## Marmita com cardápio do dia (24/12/2026)
+Pronta e testada em cima do painel da loja, sem publicar (D-030, D-031; migração `0003_cardapio_do_dia`). 72 testes automatizados passando e fluxo completo no navegador (loja em 1280 e 375 px, cliente em iPhone 13). Falta a revisão do Codex. Limite conhecido: o cliente não repete a mesma comida no mesmo grupo (ex.: duas porções de frango).
+
 ## Pendências
 - Receber os SVGs do logo.
 - Revisão do Codex da entrega 1 e do pedido em dinheiro (no Mac, fora do iCloud).

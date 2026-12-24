@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  date,
   doublePrecision,
   index,
   integer,
@@ -19,6 +20,8 @@ import {
   STORE_STATUSES,
   type AddressSnapshot,
   type LateLimits,
+  type MealRule,
+  type MenuOption,
   type NeighborhoodFee,
   type OptionGroup,
   type PricedLine,
@@ -187,6 +190,8 @@ export const products = pgTable(
     available: boolean("available").notNull().default(true),
     /** Grupos de adicionais (D-013): editados sempre junto com o item, por isso ficam na mesma linha. */
     optionGroups: jsonb("option_groups").$type<OptionGroup[]>().notNull().default([]),
+    /** Preenchido só em marmitas (D-030): quantos itens de cada grupo do cardápio do dia ela leva. */
+    mealRules: jsonb("meal_rules").$type<MealRule[]>().notNull().default([]),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -195,6 +200,35 @@ export const products = pgTable(
     index("products_category_idx").on(t.categoryId),
     check("products_price_ck", sql`${t.price} >= 0`),
   ],
+);
+
+/** Comidas que a loja serve na marmita, por grupo ("Feijão": preto, carioca, branco). */
+export const mealGroups = pgTable(
+  "meal_groups",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storeId: uuid("store_id")
+      .notNull()
+      .references(() => stores.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    options: jsonb("options").$type<MenuOption[]>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("meal_groups_store_idx").on(t.storeId)],
+);
+
+/** O que sai em cada dia. Sem linha para o dia, as marmitas ficam indisponíveis. */
+export const dailyMenus = pgTable(
+  "daily_menus",
+  {
+    storeId: uuid("store_id")
+      .notNull()
+      .references(() => stores.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    itemIds: jsonb("item_ids").$type<string[]>().notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.storeId, t.day] })],
 );
 
 export const orderStatusEnum = pgEnum("order_status", ORDER_STATUSES);

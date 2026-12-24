@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { addresses, menuCategories, products, stores, type Database } from "@citfood/db";
-import { addressInputSchema, openStatus } from "@citfood/shared";
+import { addressInputSchema, openStatus, resolveMeal } from "@citfood/shared";
+import { dailyMenuOf } from "../services/daily-menu.js";
 import type { Geocoder } from "../services/geocoder.js";
 import { GeocoderUnavailableError } from "../services/geocoder.js";
 import { HttpError, parse, parseId, resolveCoords } from "../services/http.js";
@@ -52,6 +53,7 @@ export async function loadMenu(db: Database, storeId: string) {
         price: p.price,
         available: p.available,
         optionGroups: p.optionGroups,
+        mealRules: p.mealRules,
       })),
   }));
 }
@@ -82,8 +84,27 @@ export async function catalogRoutes(app: FastifyInstance, opts: { db: Database; 
       .where(and(eq(stores.slug, req.params.slug), eq(stores.status, "active")));
     if (!store) throw new HttpError(404, "STORE_NOT_FOUND");
     const to = await destination(req.user?.id, req.query.addressId);
-    const menu = await loadMenu(db, store.id);
-    return { store: publicStore(store, to), menu: menu.filter((c) => c.products.length > 0) };
+    const [menu, daily] = await Promise.all([loadMenu(db, store.id), dailyMenuOf(db, store)]);
+    const hasMeals = menu.some((c) => c.products.some((p) => p.mealRules.length > 0));
+    return {
+      store: publicStore(store, to),
+      menu: menu
+        .filter((c) => c.products.length > 0)
+        .map((c) => ({
+          ...c,
+          products: c.products.map((p) => {
+            const { mealRules, ...item } = resolveMeal(p, daily.groups, daily.itemIds);
+            return { ...item, isMeal: mealRules.length > 0 };
+          }),
+        })),
+      /** O que sai hoje na marmita; lista vazia = ainda não publicado, null = a loja não tem marmita. */
+      today: hasMeals
+        ? daily.groups.flatMap((g) => {
+            const items = g.options.filter((o) => daily.itemIds.has(o.id)).map((o) => o.name);
+            return items.length ? [{ name: g.name, items }] : [];
+          })
+        : null,
+    };
   });
 
   app.get<{ Params: { cep: string } }>("/geo/cep/:cep", geoLimit, async (req) => {
