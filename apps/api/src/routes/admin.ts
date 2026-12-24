@@ -1,8 +1,9 @@
 import type { FastifyInstance } from "fastify";
-import { desc, eq } from "drizzle-orm";
-import { orders, stores, transitionOrder, userRoles, users, type Database } from "@citfood/db";
-import { adminStoreSchema, openStatus, transitionSchema } from "@citfood/shared";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { orders, stores, transitionOrder, userRoles, users, type Database, type Tx } from "@citfood/db";
+import { adminStoreSchema, emailSchema, openStatus, roleSchema, transitionSchema, userStatusSchema } from "@citfood/shared";
 import { HttpError, parse, parseId } from "../services/http.js";
+import { deleteUserSessions, loadRoles } from "../auth/sessions.js";
 import { orderView } from "./orders.js";
 
 export async function adminRoutes(app: FastifyInstance, opts: { db: Database }) {
@@ -26,9 +27,13 @@ export async function adminRoutes(app: FastifyInstance, opts: { db: Database }) 
   });
 
   app.patch<{ Params: { id: string } }>("/admin/stores/:id", admin, async (req) => {
-    const input = parse(adminStoreSchema, req.body);
+    const { seenAt, ...input } = parse(adminStoreSchema, req.body);
     const id = parseId(req.params.id);
     const updated = await db.transaction(async (tx) => {
+      if (seenAt) {
+        const [now] = await tx.select({ updatedAt: stores.updatedAt }).from(stores).where(eq(stores.id, id)).for("update");
+        if (now && now.updatedAt.getTime() !== Date.parse(seenAt)) throw new HttpError(409, "STORE_CHANGED");
+      }
       const [s] = await tx
         .update(stores)
         .set({ ...input, ...(input.status === "blocked" ? { isOpen: false } : {}), updatedAt: new Date() })
@@ -41,6 +46,57 @@ export async function adminRoutes(app: FastifyInstance, opts: { db: Database }) 
     });
     if (!updated) throw new HttpError(404, "NOT_FOUND");
     return { store: { id: updated.id, status: updated.status, commissionBps: updated.commissionBps } };
+  });
+
+  /** Tirar o acesso do dono também tira a loja do ar: ninguém responderia aos pedidos. */
+  const blockStoreOf = (tx: Tx, ownerId: string) =>
+    tx.update(stores).set({ status: "blocked", isOpen: false, updatedAt: new Date() }).where(eq(stores.ownerId, ownerId));
+
+  /** Admin não bloqueia nem rebaixa a si mesmo, para a plataforma não ficar sem admin. */
+  const otherUser = async (tx: Tx, self: string, rawId: string) => {
+    const id = parseId(rawId);
+    if (id === self) throw new HttpError(409, "OWN_ACCOUNT");
+    const [u] = await tx.select({ id: users.id }).from(users).where(eq(users.id, id)).for("update");
+    if (!u) throw new HttpError(404, "USER_NOT_FOUND");
+    return id;
+  };
+
+  /** Busca por e-mail exato: o painel não lista clientes. O e-mail vai no corpo para não aparecer em logs. */
+  app.post<{ Body: { email?: unknown } }>("/admin/users/find", admin, async (req) => {
+    const email = parse(emailSchema, req.body?.email);
+    const [u] = await db
+      .select({ id: users.id, name: users.name, email: users.email, phone: users.phone, status: users.status, createdAt: users.createdAt })
+      .from(users)
+      .where(sql`lower(${users.email}) = ${email}`);
+    if (!u) throw new HttpError(404, "USER_NOT_FOUND");
+    return { user: { ...u, roles: await loadRoles(db, u.id) } };
+  });
+
+  app.patch<{ Params: { id: string } }>("/admin/users/:id", admin, async (req) => {
+    const { status } = parse(userStatusSchema, req.body);
+    const id = await db.transaction(async (tx) => {
+      const id = await otherUser(tx, req.user!.id, req.params.id);
+      await tx.update(users).set({ status, updatedAt: new Date() }).where(eq(users.id, id));
+      if (status === "blocked") {
+        await deleteUserSessions(tx, id);
+        await blockStoreOf(tx, id);
+      }
+      return id;
+    });
+    if (status === "blocked") app.disconnectUser(id);
+    return { status };
+  });
+
+  app.delete<{ Params: { id: string; role: string } }>("/admin/users/:id/roles/:role", admin, async (req) => {
+    const role = parse(roleSchema.exclude(["customer"]), req.params.role);
+    const id = await db.transaction(async (tx) => {
+      const id = await otherUser(tx, req.user!.id, req.params.id);
+      const removed = await tx.delete(userRoles).where(and(eq(userRoles.userId, id), eq(userRoles.role, role))).returning();
+      if (removed.length && role === "merchant") await blockStoreOf(tx, id);
+      return id;
+    });
+    app.disconnectUser(id);
+    return { roles: await loadRoles(db, id) };
   });
 
   app.get("/admin/orders", admin, async () => {

@@ -225,6 +225,9 @@ function OrderCard({ order: o, now, late, reload, onReject, onPrint }: CardProps
         <p className="font-semibold">{o.customerName}</p>
         <p>{formatAddress(o.address)}</p>
         <p className="text-muted">Cerca de {formatKm(o.distanceM)}</p>
+        {!o.locationVerified && (
+          <p className="mt-1 font-semibold">O mapa não confirmou este endereço. Confira a distância antes de aceitar.</p>
+        )}
         <div className="mt-1 flex flex-wrap gap-x-4">
           <a href={`tel:${o.customerPhone}`} className="inline-flex min-h-11 items-center font-semibold text-teal-deep hover:underline">
             Ligar {formatPhone(o.customerPhone)}

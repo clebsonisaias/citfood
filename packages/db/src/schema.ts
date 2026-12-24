@@ -110,6 +110,8 @@ export const addresses = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     ...addressColumns(),
+    /** O mapa confirmou o endereço escrito. Falso = só há a posição do aparelho. */
+    locationVerified: boolean("location_verified").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [index("addresses_user_idx").on(t.userId)],
@@ -251,6 +253,7 @@ export const orders = pgTable(
     address: jsonb("address").$type<AddressSnapshot>().notNull(),
     lat: doublePrecision("lat").notNull(),
     lng: doublePrecision("lng").notNull(),
+    locationVerified: boolean("location_verified").notNull().default(false),
     distanceM: integer("distance_m").notNull(),
     subtotal: integer("subtotal").notNull(),
     deliveryFee: integer("delivery_fee").notNull(),
@@ -271,6 +274,7 @@ export const orders = pgTable(
     uniqueIndex("orders_idempotency_uq").on(t.customerId, t.idempotencyKey),
     index("orders_customer_idx").on(t.customerId, t.createdAt),
     index("orders_store_idx").on(t.storeId, t.createdAt),
+    index("orders_phone_idx").on(t.customerPhone),
     index("orders_unanswered_idx").on(t.respondBy).where(sql`${t.status} = 'PLACED'`),
     check("orders_total_ck", sql`${t.total} = ${t.subtotal} + ${t.deliveryFee}`),
     check("orders_change_ck", sql`${t.changeFor} is null or ${t.changeFor} >= ${t.total}`),

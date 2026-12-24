@@ -9,6 +9,8 @@ const envSchema = z.object({
     .string()
     .min(1)
     .transform((s) => s.split(",").map((o) => o.trim()).filter(Boolean)),
+  /** Proxies na frente da API. O IP do cliente é lido só do que eles acrescentam; o resto pode ser forjado. */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
   COOKIE_DOMAIN: z.string().optional(),
   /** Trocáveis sem mexer no código (exigência do Nominatim público). */
   NOMINATIM_URL: z.url().default("https://nominatim.openstreetmap.org"),

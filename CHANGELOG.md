@@ -4,6 +4,14 @@
 ### Publicado
 - 21/12/2026: entrega 1 no Coolify (web, api, worker, Postgres/PostGIS e Redis).
 
+### Segurança
+- 24/12/2026: limites para contas novas e por telefone; um pedido falso sem resposta não fecha mais a loja.
+- 24/12/2026: limite de senhas erradas por conta, e o IP informado pelo próprio cliente é ignorado.
+- 24/12/2026: GPS longe do endereço escrito é recusado; endereço que o mapa não confirma aparece com aviso para a loja.
+- 24/12/2026: loja aprovada que muda nome ou endereço volta para análise.
+- 24/12/2026: admin busca conta, bloqueia e tira acessos; usuário troca a senha e sai de todos os aparelhos.
+- 24/12/2026: no docker-compose, API e web só atendem pelo proxy.
+
 ### Corrigido
 - 24/12/2026: no quadro da loja, o primeiro toque num botão podia se perder quando o aviso de som desligado sumia.
 - 24/12/2026: a tela de criar conta quebrava ao sair de um campo preenchido.

@@ -11,6 +11,8 @@ type FieldErrors = Partial<Record<Field, string>>;
 const ERRORS: Record<string, string> = {
   INVALID_CREDENTIALS: "E-mail ou senha não conferem. Confira e tente de novo.",
   EMAIL_IN_USE: "Esse e-mail já tem conta. Toque em “Já tenho conta” para entrar.",
+  TOO_MANY_ATTEMPTS: "Muitas senhas erradas nesta conta. Espere 15 minutos e tente de novo.",
+  FST_ERR_RATE_LIMIT: "Muitas tentativas seguidas. Espere um minuto e tente de novo.",
   VALIDATION: "Confira os campos destacados.",
 };
 

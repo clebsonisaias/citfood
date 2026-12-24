@@ -6,11 +6,19 @@ import { Button, ErrorNote, PageHeader, SignInPrompt, Skeleton, buttonClass } fr
 import { api } from "@/lib/api";
 import { useAction, useSession } from "@/lib/hooks";
 import { chosenAddress } from "@/lib/storage";
+import { PasswordDialog } from "./password-dialog";
 
 export function ProfileClient() {
   const { user, offline, retry } = useSession();
   const [addresses, setAddresses] = useState(false);
+  const [password, setPassword] = useState(false);
   const { busy, error, run } = useAction();
+  const leave = (path: string) =>
+    void run(async () => {
+      await api(path, { method: "POST" });
+      chosenAddress.set(null);
+      window.location.assign("/");
+    });
   return (
     <>
       <PageHeader title="Perfil" back="/" />
@@ -34,6 +42,9 @@ export function ProfileClient() {
             <Button variant="secondary" onClick={() => setAddresses(true)}>
               Ver meus endereços
             </Button>
+            <Button variant="secondary" onClick={() => setPassword(true)}>
+              Trocar senha
+            </Button>
             <Link href="/parceiro" className={buttonClass("secondary")}>
               {user.roles.includes("merchant") ? "Abrir painel do restaurante" : "Cadastrar meu restaurante"}
             </Link>
@@ -43,22 +54,16 @@ export function ProfileClient() {
               </Link>
             )}
             <ErrorNote error={error} />
-            <Button
-              variant="danger"
-              busy={busy}
-              onClick={() =>
-                void run(async () => {
-                  await api("/auth/logout", { method: "POST" });
-                  chosenAddress.set(null);
-                  window.location.assign("/");
-                })
-              }
-            >
+            <Button variant="danger" busy={busy} onClick={() => leave("/auth/logout")}>
               Sair da conta
+            </Button>
+            <Button variant="quiet" busy={busy} onClick={() => leave("/auth/logout-all")}>
+              Sair de todos os aparelhos
             </Button>
           </>
         )}
       </div>
+      {password && <PasswordDialog onClose={() => setPassword(false)} />}
       {addresses && <AddressDialog onClose={() => setAddresses(false)} />}
     </>
   );

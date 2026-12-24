@@ -15,6 +15,7 @@ import {
 import {
   DEFAULT_LATE_LIMITS,
   categoryInputSchema,
+  haversineMeters,
   lateLimitsSchema,
   manualOpen,
   neighborhoodFeesSchema,
@@ -48,6 +49,13 @@ const ownStoreView = ({ ownerId: _o, lastOrderNumber: _n, lat: _la, lng: _ln, ..
   ...s,
   isOpen: s.status === "active" && openStatus(s).open,
 });
+
+/** Folga para corrigir a posição no mapa sem mudar de endereço. */
+const SAME_PLACE_M = 500;
+
+/** O admin aprovou este nome neste lugar: mudar um deles volta a loja para análise (D-034). */
+const needsReview = (s: StoreRow, next: Pick<StoreRow, "name" | "street" | "number" | "city" | "state" | "lat" | "lng">) =>
+  (["name", "street", "number", "city", "state"] as const).some((k) => s[k] !== next[k]) || haversineMeters(s, next) > SAME_PLACE_M;
 
 const keep = (id: string | undefined, known: Set<string>) => (id && known.delete(id) ? id : randomUUID());
 
@@ -115,12 +123,20 @@ export async function merchantRoutes(app: FastifyInstance, opts: { db: Database;
     const input = parse(storeInputSchema, req.body);
     const store = await ownStore(req);
     if (store.status !== "pending" && input.document !== store.document) throw new HttpError(409, "DOCUMENT_LOCKED");
+    const columns = await storeColumns(input, store);
+    const review = store.status === "active" && needsReview(store, columns);
     const [updated] = await db
       .update(stores)
-      .set({ ...(await storeColumns(input, store)), updatedAt: new Date() })
-      .where(eq(stores.id, store.id))
+      .set({
+        ...columns,
+        ...(review ? { status: "pending" as const, isOpen: false, manualUntil: null } : {}),
+        updatedAt: new Date(),
+      })
+      // Se o admin aprovou ou bloqueou neste instante, a loja recarrega e confere antes de salvar.
+      .where(and(eq(stores.id, store.id), eq(stores.status, store.status)))
       .returning();
-    return { store: ownStoreView(updated!) };
+    if (!updated) throw new HttpError(409, "STORE_CHANGED");
+    return { store: ownStoreView(updated) };
   });
 
   /** Condições para receber pedidos, pelo botão ou pelos horários. */

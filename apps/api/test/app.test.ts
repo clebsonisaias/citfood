@@ -97,6 +97,43 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)("API", () => {
     expect(granted.json().roles).toEqual(["customer", "merchant"]);
   });
 
+  it("limita senhas erradas por conta, mesmo trocando de IP, e o acerto zera a contagem", async () => {
+    await register();
+    const login = async (i: number, password: string, email = "ana@exemplo.com") =>
+      (await post("/auth/login", { email, password }, { "x-forwarded-for": `10.0.0.${i}` })).statusCode;
+    for (let i = 0; i < 5; i++) expect(await login(i, "errada")).toBe(401);
+    expect(await login(5, PASS)).toBe(200);
+    for (let i = 10; i < 30; i++) expect(await login(i, "errada")).toBe(401);
+    expect(await login(30, "errada")).toBe(429);
+    expect(await login(31, PASS)).toBe(429);
+    expect(await login(32, "errada", "outra@exemplo.com")).toBe(401);
+    expect(await redis.ttl((await redis.keys("cf-rl:senha:*"))[0]!)).toBeGreaterThan(0);
+  });
+
+  it("ignora o IP que o próprio cliente informa atrás do proxy", async () => {
+    let last = 0;
+    for (let i = 0; i < 11; i++)
+      last = (await post("/auth/login", { email: `x${i}@y.com`, password: "errada" }, { "x-forwarded-for": `10.0.0.${i}, 200.1.1.1` })).statusCode;
+    expect(last).toBe(429);
+  });
+
+  it("troca a senha e sai de todos os aparelhos", async () => {
+    const first = cookieOf(await register());
+    const second = cookieOf(await post("/auth/login", { email: "ana@exemplo.com", password: PASS }));
+    const me = async (cookie: string) => (await app.inject({ method: "GET", url: "/auth/me", headers: { cookie } })).statusCode;
+    const change = (cookie: string, current: string, next: string) => post("/auth/password", { current, next }, { cookie });
+    expect((await change("", PASS, "outra-senha-boa")).statusCode).toBe(401);
+    expect((await change(first, "errada", "outra-senha-boa")).json().error).toBe("WRONG_PASSWORD");
+    expect((await change(first, PASS, "curta")).statusCode).toBe(400);
+    const ok = await change(first, PASS, "outra-senha-boa");
+    expect(ok.statusCode).toBe(204);
+    expect([await me(first), await me(second), await me(cookieOf(ok))]).toEqual([401, 401, 200]);
+    expect((await post("/auth/login", { email: "ana@exemplo.com", password: PASS })).statusCode).toBe(401);
+    const other = cookieOf(await post("/auth/login", { email: "ana@exemplo.com", password: "outra-senha-boa" }));
+    expect((await post("/auth/logout-all", undefined, { cookie: other })).statusCode).toBe(204);
+    expect([await me(other), await me(cookieOf(ok))]).toEqual([401, 401]);
+  });
+
   it("limita tentativas de login", async () => {
     let last = 0;
     for (let i = 0; i < 11; i++) last = (await post("/auth/login", { email: "x@y.com", password: "errada" })).statusCode;

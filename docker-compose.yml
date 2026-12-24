@@ -43,7 +43,8 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
-    ports: ["4000:4000"]
+    # Só pelo proxy: exposta direto, a API aceitaria um IP de cliente forjado.
+    ports: ["127.0.0.1:4000:4000"]
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/health"]
       interval: 30s
@@ -63,7 +64,7 @@ services:
       context: .
       dockerfile: docker/web.Dockerfile
       args: { NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL}" }
-    ports: ["3000:3000"]
+    ports: ["127.0.0.1:3000:3000"]
     profiles: [app]
 
 volumes:

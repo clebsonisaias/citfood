@@ -30,7 +30,11 @@ export interface AppDeps {
 
 export async function buildApp(deps: AppDeps) {
   const { config } = deps;
-  const app = Fastify({ logger: deps.logger ?? config.NODE_ENV !== "test", trustProxy: true, bodyLimit: 1_048_576 });
+  const app = Fastify({
+    logger: deps.logger ?? config.NODE_ENV !== "test",
+    trustProxy: (_address, hop) => hop < config.TRUST_PROXY_HOPS,
+    bodyLimit: 1_048_576,
+  });
 
   await app.register(helmet);
   await app.register(cors, { 
@@ -69,7 +73,7 @@ export async function buildApp(deps: AppDeps) {
 
   await app.register(authPlugin, { db: deps.db });
   await app.register(healthRoutes, { sql: deps.sql, redis: deps.redis });
-  await app.register(authRoutes, { db: deps.db, config });
+  await app.register(authRoutes, { db: deps.db, redis: deps.redis, config });
   await app.register(catalogRoutes, { db: deps.db, geocoder });
   await app.register(orderRoutes, { db: deps.db });
   await app.register(merchantRoutes, { db: deps.db, geocoder });

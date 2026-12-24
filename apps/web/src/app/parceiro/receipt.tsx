@@ -51,7 +51,10 @@ export function Receipt({ order: o, storeName, paper }: { order: OrderView; stor
       <p className="text-[14px] font-bold">{o.customerName}</p>
       <p>{formatPhone(o.customerPhone)}</p>
       <p className="break-words text-[14px]">{formatAddress(o.address)}</p>
-      <p>Cerca de {formatKm(o.distanceM)}</p>
+      <p>
+        Cerca de {formatKm(o.distanceM)}
+        {!o.locationVerified && " (não confirmada no mapa)"}
+      </p>
       <p className="mt-3 text-center">CITfood · não é documento fiscal</p>
     </div>,
     document.body,

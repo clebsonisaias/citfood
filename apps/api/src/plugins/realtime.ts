@@ -7,6 +7,13 @@ import { Server } from "socket.io";
 import { stores, type Database } from "@citfood/db";
 import { SESSION_COOKIE, loadUserBySession } from "../auth/sessions.js";
 
+declare module "fastify" {
+  interface FastifyInstance {
+    /** Derruba as conexões abertas da conta, depois de encerrar as sessões. */
+    disconnectUser: (userId: string) => void;
+  }
+}
+
 /**
  * Avisos em tempo real. O socket só diz "o pedido X mudou"; o app busca os dados pela API, que confere o acesso.
  * Quem publica é o worker, a partir da tabela outbox, pelo Redis.
@@ -42,6 +49,10 @@ export default fp(async function realtimePlugin(
       app.log.error({ err }, "conexão de tempo real");
       next(new Error("UNAVAILABLE"));
     }
+  });
+
+  app.decorate("disconnectUser", (userId: string) => {
+    io.in(`user:${userId}`).disconnectSockets(true);
   });
 
   app.addHook("preClose", async () => {
