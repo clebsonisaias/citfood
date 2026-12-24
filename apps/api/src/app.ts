@@ -15,6 +15,8 @@ import { adminRoutes } from "./routes/admin.js";
 import { catalogRoutes } from "./routes/catalog.js";
 import { merchantRoutes } from "./routes/merchant.js";
 import { orderRoutes } from "./routes/orders.js";
+import { photoRoutes } from "./routes/photos.js";
+import { summaryRoutes } from "./routes/summary.js";
 import { healthRoutes } from "./routes/health.js";
 import { authRoutes } from "./routes/auth.js";
 
@@ -77,6 +79,8 @@ export async function buildApp(deps: AppDeps) {
   await app.register(catalogRoutes, { db: deps.db, geocoder });
   await app.register(orderRoutes, { db: deps.db });
   await app.register(merchantRoutes, { db: deps.db, geocoder });
+  await app.register(photoRoutes, { db: deps.db });
+  await app.register(summaryRoutes, { db: deps.db });
   await app.register(adminRoutes, { db: deps.db });
   await app.register(realtimePlugin, { db: deps.db, redis: deps.redis, webOrigins: config.WEB_ORIGIN });
 

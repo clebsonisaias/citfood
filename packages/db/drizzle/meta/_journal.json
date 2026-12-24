@@ -36,6 +36,13 @@
       "when": 1798135808342,
       "tag": "0004_seguranca",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798148905243,
+      "tag": "0007_fotos",
+      "breakpoints": true
     }
   ]
 }

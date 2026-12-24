@@ -30,12 +30,13 @@ export class ApiError extends Error {
 
 export async function api<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
   let res: Response;
+  const photo = opts.body instanceof Blob ? opts.body : null; // o navegador informa o tipo da imagem
   try {
     res = await fetch(`${API}${path}`, {
       method: opts.method ?? "GET",
       credentials: "include",
-      headers: opts.body === undefined ? undefined : { "content-type": "application/json" },
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      headers: opts.body === undefined || photo ? undefined : { "content-type": "application/json" },
+      body: photo ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)),
     });
   } catch {
     throw new ApiError(0, "OFFLINE");
@@ -77,6 +78,8 @@ const MESSAGES: Record<string, string> = {
   DAY_NOT_EDITABLE: "Este dia já passou. Recarregue a página para ver os dias certos.",
   DOCUMENT_LOCKED: "O CNPJ ou CPF não pode mudar depois da aprovação. Fale com a CITmax.",
   CATEGORY_NOT_EMPTY: "Mova ou apague os itens desta categoria antes de apagá-la.",
+  PHOTO_INVALID: "Não conseguimos abrir essa foto. Escolha outra, de preferência em JPG ou PNG.",
+  FST_ERR_CTP_BODY_TOO_LARGE: "A foto é grande demais. Escolha uma de até 8 MB.",
   MENU_LIMIT: "O cardápio chegou ao limite de itens.",
   INVALID_TRANSITION: "Este pedido já mudou de situação. Atualizamos a tela.",
   FST_ERR_RATE_LIMIT: "Muitas tentativas seguidas. Espere um minuto e tente de novo.",
@@ -101,6 +104,7 @@ export interface PublicStore {
   name: string;
   description: string | null;
   category: string;
+  photoId: string | null;
   neighborhood: string;
   city: string;
   state: string;
@@ -119,6 +123,7 @@ export interface MenuProduct {
   name: string;
   description: string | null;
   price: number;
+  photoId: string | null;
   available: boolean;
   optionGroups: OptionGroup[];
   /** Marmita: as opções são as comidas de hoje. */
@@ -197,6 +202,7 @@ export interface OwnStore extends AddressSnapshot {
   phone: string;
   document: string;
   status: StoreStatus;
+  photoId: string | null;
   isOpen: boolean;
   minOrder: number;
   etaMinutes: number;
