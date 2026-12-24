@@ -17,6 +17,8 @@ export const quoteInputSchema = z.object({
   scheduledFor: z.iso.datetime().nullish(),
   /** Marmita do dia de um plano semanal. */
   planId: z.uuid().nullish(),
+  /** Usar o prêmio do cartão fidelidade, se houver um. */
+  useReward: z.boolean().default(false),
 });
 
 /** Marmita de uma pessoa no pedido de empresa. */

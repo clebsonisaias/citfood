@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { WEEKDAYS, formatBRL, formatDay, formatMinute, formatMoment, resolveOptions, storeTimeZone, type Shift } from "@citfood/shared";
 import { CartBar } from "@/components/cart-bar";
+import { StoreLoyalty } from "@/components/loyalty";
 import { Button, Dialog, EmptyState, ErrorNote, PageHeader, SelectField, Skeleton, Stepper, buttonClass } from "@/components/ui";
 import { ApiError, api, type MenuProduct, type StorePage } from "@/lib/api";
 import { addToCart, sameCart, useCart, type CartItem } from "@/lib/cart";
@@ -286,6 +287,7 @@ export function StoreClient({ slug }: { slug: string }) {
             )}
           </section>
         )}
+        <StoreLoyalty store={s} signedIn={!!user} />
         {menu.map((c) => (
           <section key={c.id} aria-labelledby={c.id}>
             <h2 id={c.id} className="mb-3 text-lg font-semibold">

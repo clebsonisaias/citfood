@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { orderEvents, orderItems, orders, stores, transitionOrder, type Database, type Order } from "@citfood/db";
 import { createOrderSchema, customerCanCancel, quoteInputSchema } from "@citfood/shared";
 import { HttpError, parse, parseId } from "../services/http.js";
+import { withReward } from "../services/loyalty.js";
 import { placeOrder } from "../services/place-order.js";
 import { ownAddress, quoteOrder } from "../services/quote.js";
 
@@ -35,6 +36,7 @@ export const orderView = (o: Order) => ({
   locationVerified: o.locationVerified,
   subtotal: o.subtotal,
   deliveryFee: o.deliveryFee,
+  discount: o.discount,
   total: o.total,
   paymentMethod: o.paymentMethod,
   changeFor: o.changeFor,
@@ -57,7 +59,7 @@ export async function orderRoutes(app: FastifyInstance, opts: { db: Database }) 
     const input = parse(quoteInputSchema, req.body);
     const address = await ownAddress(db, req.user!.id, input.addressId);
     const [store] = await db.select().from(stores).where(eq(stores.id, input.storeId));
-    return quoteOrder(db, store, address, input.items, { ...input, userId: req.user!.id });
+    return withReward(db, req.user!.id, input, await quoteOrder(db, store, address, input.items, { ...input, userId: req.user!.id }));
   });
 
   app.post("/orders", limited(10), async (req, reply) => {

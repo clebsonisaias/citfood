@@ -27,6 +27,10 @@
   - Plano semanal de 5 marmitas com desconto, montadas dia a dia e pagas na entrega.
   - Pedido de empresa: cada pessoa monta a sua por um link e sai tudo num pedido só, com os nomes no recibo.
   - Aba Encomendas no painel, com o que preparar por dia, por comida e por horário.
+- 24/12/2026: para o cliente voltar a pedir (migração `0006_fidelidade_e_avisos`):
+  - “Pedir de novo” na tela inicial, no histórico e no pedido, com aviso do que mudou no cardápio.
+  - Cartão fidelidade por loja, com prêmio em desconto usado na sacola.
+  - Cardápio do dia no WhatsApp: texto pronto para a loja compartilhar e envio automático a quem aceitar (desligado até haver conta da Meta).
 - 24/12/2026: marmita montada pelo cliente com o cardápio do dia: grupos de comida, publicação por dia (com repetição do anterior), limites e exceções por marmita, preço a mais por comida e “Na marmita de hoje” na página da loja (migração `0003_cardapio_do_dia`).
 - 24/12/2026: funções do painel da loja (migração `0002_painel_da_loja`):
   - Horários por dia da semana: a loja abre e fecha sozinha, e o cliente vê quando ela abre.

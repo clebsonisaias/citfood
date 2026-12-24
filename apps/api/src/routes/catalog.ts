@@ -31,6 +31,7 @@ const publicStore = (s: StoreRow, to: AddressRow | null) => {
     opensAt: open ? null : changesAt,
     hours: s.hours,
     minOrder: s.minOrder,
+    loyalty: s.loyalty,
     etaMinutes: s.etaMinutes,
     /** Aceita marmita agendada, mesmo fechada agora. */
     schedules: !!s.scheduling,

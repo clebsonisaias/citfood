@@ -20,6 +20,7 @@ import {
   STORE_STATUSES,
   type AddressSnapshot,
   type LateLimits,
+  type LoyaltyProgram,
   type MealRule,
   type MenuOption,
   type NeighborhoodFee,
@@ -153,6 +154,10 @@ export const stores = pgTable(
     lateLimits: jsonb("late_limits").$type<LateLimits>(),
     /** Entrega agendada, plano semanal e pedido de empresa (D-040); null = a loja não agenda. */
     scheduling: jsonb("scheduling").$type<Scheduling>(),
+    /** Cartão fidelidade; null = desligado (D-051). */
+    loyalty: jsonb("loyalty").$type<LoyaltyProgram>(),
+    /** Horário do cardápio do dia no WhatsApp, em minutos desde a meia-noite; null = não envia (D-053). */
+    menuAlertAt: integer("menu_alert_at"),
     commissionBps: integer("commission_bps").notNull().default(0),
     /** Número do último pedido da loja (sequência por loja). */
     lastOrderNumber: integer("last_order_number").notNull().default(0),
@@ -292,6 +297,8 @@ export const orders = pgTable(
     distanceM: integer("distance_m").notNull(),
     subtotal: integer("subtotal").notNull(),
     deliveryFee: integer("delivery_fee").notNull(),
+    /** Desconto do prêmio de fidelidade, pago pela loja. */
+    discount: integer("discount").notNull().default(0),
     total: integer("total").notNull(),
     commissionBps: integer("commission_bps").notNull(),
     paymentMethod: paymentMethodEnum("payment_method").notNull(),
@@ -323,7 +330,8 @@ export const orders = pgTable(
       .on(t.planId, t.menuDay)
       .where(sql`${t.planId} is not null and ${t.status} not in ('REJECTED', 'CANCELLED', 'EXPIRED')`),
     index("orders_unanswered_idx").on(t.respondBy).where(sql`${t.status} = 'PLACED'`),
-    check("orders_total_ck", sql`${t.total} = ${t.subtotal} + ${t.deliveryFee}`),
+    check("orders_total_ck", sql`${t.total} = ${t.subtotal} + ${t.deliveryFee} - ${t.discount}`),
+    check("orders_discount_ck", sql`${t.discount} >= 0 and ${t.discount} <= ${t.subtotal}`),
     check("orders_change_ck", sql`${t.changeFor} is null or ${t.changeFor} >= ${t.total}`),
   ],
 );
@@ -414,4 +422,72 @@ export const orderEvents = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("order_events_order_idx").on(t.orderId, t.createdAt)],
+);
+
+const storeAndCustomer = () => ({
+  storeId: uuid("store_id")
+    .notNull()
+    .references(() => stores.id, { onDelete: "cascade" }),
+  customerId: uuid("customer_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+});
+
+/** Pedidos entregues que contam para o próximo prêmio do cliente em cada loja. */
+export const loyaltyCards = pgTable(
+  "loyalty_cards",
+  { ...storeAndCustomer(), stamps: integer("stamps").notNull().default(0), updatedAt: updatedAt() },
+  (t) => [primaryKey({ columns: [t.storeId, t.customerId] }), index("loyalty_cards_customer_idx").on(t.customerId)],
+);
+
+/** Prêmios ganhos. O valor é o do momento em que o cartão foi completado: mudar o programa não altera a promessa. */
+export const loyaltyRewards = pgTable(
+  "loyalty_rewards",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...storeAndCustomer(),
+    value: integer("value").notNull(),
+    earnedOrderId: uuid("earned_order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    /** Pedido que usou o prêmio; volta a null se ele for recusado ou cancelado. */
+    usedOrderId: uuid("used_order_id").references(() => orders.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("loyalty_rewards_earned_uq").on(t.earnedOrderId),
+    uniqueIndex("loyalty_rewards_used_uq").on(t.usedOrderId),
+    index("loyalty_rewards_customer_idx").on(t.customerId, t.storeId),
+    check("loyalty_rewards_value_ck", sql`${t.value} > 0`),
+  ],
+);
+
+/** Quem aceitou receber o cardápio do dia de uma loja. A linha fica depois da saída, como registro do aceite. */
+export const menuAlerts = pgTable(
+  "menu_alerts",
+  {
+    ...storeAndCustomer(),
+    /** Formato do WhatsApp (55 + DDD + número), vindo de um pedido entregue. */
+    phone: text("phone").notNull(),
+    consentedAt: timestamp("consented_at", { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.storeId, t.customerId] }),
+    index("menu_alerts_customer_idx").on(t.customerId),
+    index("menu_alerts_phone_idx").on(t.phone),
+  ],
+);
+
+/** Um envio por pessoa, loja e dia. A linha é gravada antes de enviar, para uma queda não gerar mensagem repetida. */
+export const menuAlertSends = pgTable(
+  "menu_alert_sends",
+  {
+    ...storeAndCustomer(),
+    day: date("day").notNull(),
+    status: text("status").$type<"sending" | "sent" | "failed">().notNull().default("sending"),
+    error: text("error"),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.storeId, t.customerId, t.day] }), index("menu_alert_sends_created_idx").on(t.createdAt)],
 );

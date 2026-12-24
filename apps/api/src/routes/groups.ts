@@ -179,6 +179,8 @@ export async function groupRoutes(app: FastifyInstance, opts: { db: Database }) 
         items: entries.map(toLine),
         scheduledFor: group.scheduledFor.toISOString(),
         groupName: group.title,
+        // O prêmio é do cliente; no pedido de empresa quem paga são os colegas.
+        useReward: false,
         idempotencyKey: group.id,
       });
       await tx.update(groupOrders).set({ status: "sent", orderId: placed.order.id }).where(eq(groupOrders.id, group.id));

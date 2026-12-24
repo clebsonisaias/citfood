@@ -3,6 +3,7 @@ import type {
   AddressSnapshot,
   DeliveryQuote,
   LateLimits,
+  LoyaltyProgram,
   MealGroup,
   MealRule,
   MenuOption,
@@ -95,6 +96,8 @@ const MESSAGES: Record<string, string> = {
   GROUP_FULL: "Este pedido chegou ao limite de marmitas.",
   GROUP_EMPTY: "Ninguém incluiu marmita ainda.",
   TOO_MANY_GROUPS: "Você já tem 3 pedidos de empresa abertos. Envie ou cancele um deles.",
+  WHATSAPP_UNAVAILABLE: "O envio pelo WhatsApp não está ligado no momento.",
+  NO_DELIVERED_ORDER: "O aviso fica disponível depois do primeiro pedido entregue por este restaurante.",
   INVALID_TRANSITION: "Este pedido já mudou de situação. Atualizamos a tela.",
   FST_ERR_RATE_LIMIT: "Muitas tentativas seguidas. Espere um minuto e tente de novo.",
 };
@@ -130,6 +133,7 @@ export interface PublicStore {
   opensAt: string | null;
   hours: Shift[] | null;
   minOrder: number;
+  loyalty: LoyaltyProgram | null;
   etaMinutes: number;
   /** Aceita marmita agendada, mesmo fechada agora. */
   schedules: boolean;
@@ -260,6 +264,8 @@ export interface OrderView {
   locationVerified: boolean;
   subtotal: number;
   deliveryFee: number;
+  /** Prêmio de fidelidade usado neste pedido. */
+  discount: number;
   total: number;
   changeFor: number | null;
   etaMinutes: number;

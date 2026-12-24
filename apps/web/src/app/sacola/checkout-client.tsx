@@ -14,6 +14,10 @@ import { chosenAddress } from "@/lib/storage";
 export interface Quote {
   subtotal: number;
   deliveryFee: number;
+  /** O pedido de empresa não usa prêmio, então vem sem estes dois. */
+  discount?: number;
+  /** Prêmio de fidelidade disponível nesta loja. */
+  reward?: { value: number } | null;
   total: number;
 }
 export interface DeliveryChoice {
@@ -21,6 +25,7 @@ export interface DeliveryChoice {
   phone: string;
   changeFor: number | null;
   expectedTotal: number;
+  useReward: boolean;
 }
 
 const card = "flex flex-col gap-3 rounded-2xl border border-line bg-white p-4";
@@ -28,7 +33,7 @@ const card = "flex flex-col gap-3 rounded-2xl border border-line bg-white p-4";
 interface CheckoutFormProps {
   user: PublicUser;
   /** Calcula o pedido no servidor para um endereço; null = ainda falta alguma escolha. Precisa ser estável (useCallback). */
-  getQuote: ((addressId: string) => Promise<Quote>) | null;
+  getQuote: ((addressId: string, useReward: boolean) => Promise<Quote>) | null;
   /** Texto do botão enquanto falta a escolha. */
   missing: string;
   subtotal: number;
@@ -46,6 +51,7 @@ export function CheckoutForm({ user, getQuote, missing, subtotal, submit, childr
   const [phone, setPhone] = useState(user.phone ? formatPhone(user.phone) : "");
   const [needsChange, setNeedsChange] = useState(false);
   const [change, setChange] = useState("");
+  const [useReward, setUseReward] = useState(true);
   const { busy, error, setError, run } = useAction();
 
   useEffect(() => {
@@ -63,6 +69,12 @@ export function CheckoutForm({ user, getQuote, missing, subtotal, submit, childr
     };
   }, [addressId]);
 
+  // Continua na tela enquanto o novo total é calculado, senão a caixa pisca a cada toque.
+  const [reward, setReward] = useState<Quote["reward"]>(null);
+  useEffect(() => {
+    if (quote) setReward(quote.reward ?? null);
+  }, [quote]);
+
   const placeId = address?.id;
   useEffect(() => {
     setQuote(null);
@@ -71,7 +83,7 @@ export function CheckoutForm({ user, getQuote, missing, subtotal, submit, childr
     let live = true;
     // Espera a pessoa terminar de mexer na quantidade.
     const timer = setTimeout(() => {
-      getQuote(placeId)
+      getQuote(placeId, useReward)
         .then((q) => live && setQuote(q))
         .catch((e) => live && setQuoteError(e));
     }, 250);
@@ -79,7 +91,7 @@ export function CheckoutForm({ user, getQuote, missing, subtotal, submit, childr
       live = false;
       clearTimeout(timer);
     };
-  }, [getQuote, placeId]);
+  }, [getQuote, placeId, useReward]);
 
   function confirm(e: React.FormEvent) {
     e.preventDefault();
@@ -93,7 +105,7 @@ export function CheckoutForm({ user, getQuote, missing, subtotal, submit, childr
     }
     void run(async () => {
       try {
-        await submit({ addressId: placeId, phone, changeFor, expectedTotal: quote.total });
+        await submit({ addressId: placeId, phone, changeFor, expectedTotal: quote.total, useReward });
       } catch (err) {
         if (err instanceof ApiError && err.code === "PRICE_CHANGED") setQuote(err.details.quote as Quote);
         throw err;
@@ -136,12 +148,25 @@ export function CheckoutForm({ user, getQuote, missing, subtotal, submit, childr
           )}
         </section>
 
+        {reward && (
+          <label className="flex min-h-11 items-center gap-3 rounded-2xl bg-promo/15 p-4 text-sm font-semibold text-promo-ink">
+            <input type="checkbox" checked={useReward} onChange={(e) => setUseReward(e.target.checked)} className="h-5 w-5 flex-none accent-teal" />
+            Usar meu prêmio de fidelidade: até {formatBRL(reward.value)} de desconto nos itens
+          </label>
+        )}
+
         <section className={card} aria-label="Resumo de valores">
           <dl className="grid grid-cols-[1fr_auto] gap-y-1 text-sm">
             <dt>Itens</dt>
             <dd className="text-right tabular-nums">{formatBRL(quote?.subtotal ?? subtotal)}</dd>
             <dt>Entrega</dt>
             <dd className="text-right tabular-nums">{quote ? formatBRL(quote.deliveryFee) : "—"}</dd>
+            {!!quote?.discount && (
+              <>
+                <dt>Prêmio fidelidade</dt>
+                <dd className="text-right tabular-nums">− {formatBRL(quote.discount)}</dd>
+              </>
+            )}
             <dt className="pt-2 text-base font-semibold">Total</dt>
             <dd className="pt-2 text-right text-base font-semibold tabular-nums">{quote ? formatBRL(quote.total) : "—"}</dd>
           </dl>
@@ -217,7 +242,7 @@ export function CheckoutClient() {
   };
   const body = JSON.stringify(order);
   const getQuote = useCallback(
-    (addressId: string) => api<Quote>("/orders/quote", { method: "POST", body: { ...(JSON.parse(body) as object), addressId } }),
+    (addressId: string, useReward: boolean) => api<Quote>("/orders/quote", { method: "POST", body: { ...(JSON.parse(body) as object), addressId, useReward } }),
     [body],
   );
 

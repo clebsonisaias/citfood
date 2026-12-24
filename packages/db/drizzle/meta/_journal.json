@@ -43,6 +43,13 @@
       "when": 1798148905000,
       "tag": "0005_marmita_agendada",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798148905100,
+      "tag": "0006_fidelidade_e_avisos",
+      "breakpoints": true
     }
   ]
 }

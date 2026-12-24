@@ -66,6 +66,11 @@ export const startPlanCart = (to: CartTarget & { slot: string; planId: string },
   save({ ...to, items: [{ ...item, quantity: 1, plan: true, key: "plano" }] });
 
 export const setSlot = (slot: string) => save({ ...store.get(), slot });
+/** Troca a sacola inteira pelos itens de um pedido antigo. */
+export const replaceCart = (from: NonNullable<Cart["store"]>, items: Omit<CartItem, "key">[]) => {
+  store.set(EMPTY);
+  for (const i of items) addToCart({ store: from, day: null }, i);
+};
 
 export function setQuantity(key: string, quantity: number) {
   const cart = store.get();

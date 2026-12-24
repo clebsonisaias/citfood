@@ -10,6 +10,7 @@ import {
   type PublicUser,
 } from "@citfood/shared";
 import { HttpError } from "./http.js";
+import { spendReward, withReward } from "./loyalty.js";
 import { ownAddress, quoteOrder, type OrderLine } from "./quote.js";
 
 /** Pedidos em andamento por cliente: limita trote, já que dinheiro não exige pagamento antes. */
@@ -72,7 +73,7 @@ export async function placeOrder(tx: Tx, user: PublicUser, input: OrderDraft): P
   }
 
   const address = await ownAddress(tx, user.id, input.addressId);
-  const quote = await quoteOrder(tx, store, address, input.items, { ...input, userId: user.id });
+  const quote = await withReward(tx, user.id, input, await quoteOrder(tx, store, address, input.items, { ...input, userId: user.id }));
   if (quote.total !== input.expectedTotal) throw new HttpError(409, "PRICE_CHANGED", { quote });
   if (input.changeFor && input.changeFor < quote.total) throw new HttpError(400, "CHANGE_TOO_LOW", { total: quote.total });
 
@@ -103,6 +104,7 @@ export async function placeOrder(tx: Tx, user: PublicUser, input: OrderDraft): P
       distanceM: quote.distanceM,
       subtotal: quote.subtotal,
       deliveryFee: quote.deliveryFee,
+      discount: quote.discount,
       total: quote.total,
       commissionBps: store!.commissionBps,
       paymentMethod: "cash",
@@ -117,6 +119,7 @@ export async function placeOrder(tx: Tx, user: PublicUser, input: OrderDraft): P
     })
     .returning();
   await tx.insert(orderItems).values(quote.lines.map((l, position) => ({ ...l, orderId: row!.id, position })));
+  if (quote.reward && quote.discount) await spendReward(tx, quote.reward.id, row!.id);
   await recordOrderEvent(tx, row!, { from: null, to: "PLACED", actor: "customer", actorUserId: user.id });
   return { order: row!, created: true };
 }

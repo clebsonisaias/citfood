@@ -1,19 +1,22 @@
 import { and, countDistinct, eq, gt, gte, lte } from "drizzle-orm";
 import { assertTransition, customerCanCancel, manualOpen, type Actor, type OrderStatus } from "@citfood/shared";
 import type { Database } from "./client.js";
+import { returnReward, stampCard } from "./loyalty.js";
 import { ORDER_TOPIC, type OrderEventPayload } from "./outbox.js";
 import { orderEvents, orders, outbox, stores } from "./schema.js";
 
 export type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 export type Order = typeof orders.$inferSelect;
 
-/** Grava a linha do tempo e o evento para o tempo real, na mesma transação da mudança. */
+/** Grava a linha do tempo, o cartão fidelidade e o evento para o tempo real, na mesma transação da mudança. */
 export async function recordOrderEvent(
   tx: Tx,
   order: Pick<Order, "id" | "storeId" | "customerId">,
   e: { from: OrderStatus | null; to: OrderStatus; actor: Actor; actorUserId?: string | null; reason?: string | null },
 ) {
+  if (e.to === "DELIVERED") await stampCard(tx, order);
   await tx.insert(orderEvents).values({ orderId: order.id, ...e });
+  if (e.to === "REJECTED" || e.to === "CANCELLED" || e.to === "EXPIRED") await returnReward(tx, order.id);
   const payload: OrderEventPayload = { orderId: order.id, storeId: order.storeId, customerId: order.customerId, status: e.to };
   await tx.insert(outbox).values({ topic: ORDER_TOPIC, payload: JSON.stringify(payload) });
 }

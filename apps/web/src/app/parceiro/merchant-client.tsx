@@ -5,6 +5,7 @@ import { Button, ErrorNote, Skeleton } from "@/components/ui";
 import { api, type DailyMenu, type MerchantCategory, type OwnStore } from "@/lib/api";
 import { AgendaView } from "./agenda";
 import { DailyMenuEditor } from "./daily-menu";
+import { CustomersTab } from "./customers-tab";
 import { HoursForm } from "./hours-form";
 import { MenuEditor } from "./menu-editor";
 import { NeighborhoodsForm } from "./neighborhoods-form";
@@ -29,7 +30,7 @@ export function MerchantClient() {
 function Dashboard({ isMerchant }: { isMerchant: boolean }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [tab, setTab] = useState<"orders" | "agenda" | "menu" | "daily" | "hours" | "store" | null>(null);
+  const [tab, setTab] = useState<"orders" | "agenda" | "menu" | "daily" | "hours" | "customers" | "store" | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -90,6 +91,7 @@ function Dashboard({ isMerchant }: { isMerchant: boolean }) {
           { id: "menu", label: "Cardápio" },
           { id: "daily", label: "Marmita do dia" },
           { id: "hours", label: "Horários" },
+          { id: "customers", label: "Fidelidade e WhatsApp" },
           { id: "store", label: "Dados e entrega" },
         ]}
       />
@@ -108,6 +110,7 @@ function Dashboard({ isMerchant }: { isMerchant: boolean }) {
       {current === "menu" && <MenuEditor menu={menu} mealGroups={daily.groups} reload={load} />}
       {current === "daily" && <DailyMenuEditor daily={daily} menu={menu} reload={load} />}
       {current === "hours" && <HoursForm store={store} onSaved={load} />}
+      {current === "customers" && <CustomersTab store={store} />}
       {current === "store" && (
         <div className="flex max-w-xl flex-col gap-8">
           <StoreForm store={store} onSaved={load} />

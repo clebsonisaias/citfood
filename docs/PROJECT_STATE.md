@@ -22,6 +22,9 @@ Prontas e testadas, sem publicar (D-032 a D-035; migração `0004_seguranca`, s�
 ## Marmita agendada, porções, plano semanal e pedido de empresa (24/12/2026)
 Prontos e testados, sem publicar (D-040 a D-043; migração `0005_marmita_agendada`, só acrescenta). 96 testes automatizados passando e fluxo completo no navegador (loja em 1280 e 375 px, cliente em iPhone 13, colega sem conta). Falta a revisão do Codex. Limites conhecidos: o cliente não recebe aviso para montar o dia do plano; o plano é pago a cada entrega. **Ao juntar com o resumo do dia (PR 9):** ele conta pela data do pedido; decidir se o agendado conta no dia da entrega (`orders.menu_day`). As migrações 0005, 0006 e 0007 vêm de branches diferentes: publique só depois de juntar as três, em ordem, senão o Drizzle pula a mais antiga.
 
+## Para o cliente voltar (24/12/2026)
+Pedir de novo, cartão fidelidade e cardápio do dia no WhatsApp prontos e testados, sem publicar (D-050 a D-053; migração `0006_fidelidade_e_avisos`). Parte do branch das correções de segurança. O envio automático espera a conta da Meta (`docs/WHATSAPP.md`) e não foi testado com ela. A migração 0005 é do branch da marmita agendada: ao juntar, mantenha a ordem e o `when` crescente no `_journal.json`.
+
 ## Pendências
 - Segurança: confirmar telefone por código e recuperar senha (dependem de serviço de SMS/WhatsApp e de e-mail).
 - Receber os SVGs do logo.

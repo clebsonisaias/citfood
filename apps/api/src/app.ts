@@ -18,6 +18,9 @@ import { orderRoutes } from "./routes/orders.js";
 import { agendaRoutes } from "./routes/agenda.js";
 import { groupRoutes } from "./routes/groups.js";
 import { planRoutes } from "./routes/plans.js";
+import { loyaltyRoutes } from "./routes/loyalty.js";
+import { menuAlertRoutes } from "./routes/menu-alerts.js";
+import { reorderRoutes } from "./routes/reorder.js";
 import { healthRoutes } from "./routes/health.js";
 import { authRoutes } from "./routes/auth.js";
 
@@ -79,6 +82,9 @@ export async function buildApp(deps: AppDeps) {
   await app.register(authRoutes, { db: deps.db, redis: deps.redis, config });
   await app.register(catalogRoutes, { db: deps.db, geocoder });
   await app.register(orderRoutes, { db: deps.db });
+  await app.register(reorderRoutes, { db: deps.db });
+  await app.register(loyaltyRoutes, { db: deps.db });
+  await app.register(menuAlertRoutes, { db: deps.db, config });
   await app.register(merchantRoutes, { db: deps.db, geocoder });
   await app.register(planRoutes, { db: deps.db });
   await app.register(groupRoutes, { db: deps.db });
