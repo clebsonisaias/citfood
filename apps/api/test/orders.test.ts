@@ -298,7 +298,7 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)("catálogo e pedidos", () => {
       const r = await c.call("POST", "/orders", orderInput(shop, c.addressId, { phone }));
       return r.body.error ?? r.status;
     };
-    const people = [];
+    const people: Awaited<ReturnType<typeof customerWithAddress>>[] = [];
     for (let i = 0; i < 12; i++) {
       const c = await signUp(`Novo${i}`);
       const [a] = await conn.sql`insert into addresses (user_id, street, number, neighborhood, city, state, zip, lat, lng)
@@ -733,7 +733,7 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)("catálogo e pedidos", () => {
     const saved = await shop.publish(shop.tomorrow, all, { [shop.preto]: 3, [randomUUID()]: 9 });
     expect(saved.status).toBe(200);
     const scheduledFor = await shop.slot();
-    const people = [];
+    const people: Awaited<ReturnType<typeof customerWithAddress>>[] = [];
     for (const n of ["Ana", "Bia", "Cid", "Davi", "Eva"]) people.push(await customerWithAddress(n));
     const place = async (i: number, quantity = 1, food = shop.preto) =>
       (await people[i]!.call("POST", "/orders", orderInput(shop, people[i]!.addressId, {
