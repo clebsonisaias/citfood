@@ -54,13 +54,14 @@ export function useAlarm(ringing: boolean) {
     if (test && c.state === "running") ring(c);
   }, []);
 
-  // Qualquer toque na página libera (ou religa) o som.
+  // Qualquer toque na página libera (ou religa) o som. É no "click", e não ao encostar: o aviso de som desligado
+  // some nessa hora, a tela sobe e o toque no botão se perderia.
   useEffect(() => {
     const unlock = () => void enable();
-    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("click", unlock);
     window.addEventListener("keydown", unlock);
     return () => {
-      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("click", unlock);
       window.removeEventListener("keydown", unlock);
       void ctx.current?.close();
       ctx.current = null;

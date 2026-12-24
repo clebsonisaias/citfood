@@ -89,8 +89,8 @@ export function HoursForm({ store, onSaved }: { store: OwnStore; onSaved: () => 
                     const close = parseMinute(s.close);
                     return (
                       <div key={s.key} className="flex flex-wrap items-end gap-2">
-                        <Field className="w-32" label="Abre" aria-label={`${name}, abre`} type="time" required value={s.open} onChange={(e) => patch(s.key, { open: e.target.value })} />
-                        <Field className="w-32" label="Fecha" aria-label={`${name}, fecha`} type="time" required value={s.close} onChange={(e) => patch(s.key, { close: e.target.value })} />
+                        <Field className="w-36" label="Abre" aria-label={`${name}, abre`} type="time" required value={s.open} onChange={(e) => patch(s.key, { open: e.target.value })} />
+                        <Field className="w-36" label="Fecha" aria-label={`${name}, fecha`} type="time" required value={s.close} onChange={(e) => patch(s.key, { close: e.target.value })} />
                         <Button variant="quiet" aria-label={`Remover horário de ${name}`} onClick={() => change(shifts.filter((x) => x.key !== s.key))}>
                           Remover
                         </Button>

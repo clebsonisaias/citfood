@@ -5,6 +5,7 @@
 - 21/12/2026: entrega 1 no Coolify (web, api, worker, Postgres/PostGIS e Redis).
 
 ### Corrigido
+- 24/12/2026: no quadro da loja, o primeiro toque num botão podia se perder quando o aviso de som desligado sumia.
 - 24/12/2026: a tela de criar conta quebrava ao sair de um campo preenchido.
 
 ### Alterado
@@ -12,6 +13,11 @@
 - 21/12/2026: revisão de UI (skills de UX): ícones nas categorias e na barra inferior (texto saiu de 11px para 12px, aba ativa marcada), endereço com ícone e seta, busca com rótulo e fonte de 16px (sem zoom no iPhone), estado vazio com ação “Cadastrar meu restaurante”, formulário de entrar com validação ao sair do campo e foco no primeiro erro, tela de sucesso com próximo passo, botão “Voltar”, “Tentar de novo” na página offline e “Em breve” no lugar de “Próxima entrega” nos painéis.
 
 ### Adicionado
+- 24/12/2026: funções do painel da loja (migração `0002_painel_da_loja`):
+  - Horários por dia da semana: a loja abre e fecha sozinha, e o cliente vê quando ela abre.
+  - Alerta de pedido atrasado, com limites ajustáveis por etapa.
+  - Impressão do pedido em papel de 80 ou 58 mm, automática ao aceitar.
+  - Taxa de entrega por bairro, além da taxa por km.
 - 24/12/2026: primeiro pedido em dinheiro, de ponta a ponta:
   - Parceiro: cadastro do restaurante, cardápio com adicionais, taxa por distância, pedido mínimo, botão de abrir e fechar, quadro de pedidos em tempo real com alerta sonoro.
   - Cliente: lista de restaurantes, cardápio, sacola, endereços (CEP ou GPS), troco, acompanhamento e histórico de pedidos.
