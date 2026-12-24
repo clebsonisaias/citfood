@@ -60,9 +60,9 @@ Dinheiro sempre em **centavos (int)**. Datas em UTC (`timestamptz`), exibidas em
 - **addresses** (user, rótulo, logradouro, número, complemento, bairro, cidade, CEP, `geom` point)
 - **stores** (nome, slug, CNPJ, categoria, logo, capa, `geom`, raio_max_km, pedido_min, tempo_preparo, status: pending|active|blocked, aberta, pausada_ate, **commission_bps**, gateway_account_id)
 - **store_hours** (store, dia_semana, abre, fecha) · **delivery_fee_rules** (store, até_km, taxa_base, por_km)
-- **menu_categories** · **products** (store, categoria, nome, descrição, preço, foto, ativo) · **option_groups** (produto, nome, min, max) · **options** (grupo, nome, preço_extra)
+- **menu_categories** · **products** (store, categoria, nome, descrição, preço, disponível, `option_groups` jsonb: nome, min, max, opções com preço; D-013) · foto: depois
 - **orders** (código curto, customer, store, address snapshot + `geom`, status, subtotal, desconto, taxa_entrega, taxa_serviço, total, **commission_bps snapshot**, forma_pagamento, troco_para, distância_m, previsto_em, timestamps por etapa)
-- **order_items** (snapshot de nome/preço, qtd, observação) · **order_item_options** (snapshot)
+- **order_items** (snapshot de nome/preço, qtd, observação) com `options` jsonb (snapshot)
 - **order_events** (pedido, de→para, ator, motivo, criado_em) — linha do tempo/auditoria
 - **payments** (pedido, provedor, id_externo, método, status, valor, payload_hash) · **payment_webhooks** (id_evento único → idempotência)
 - **couriers** (user, veículo, documentos, status: pending|approved|blocked, online) · **courier_locations** (amostras; última posição no Redis)
@@ -80,13 +80,14 @@ PENDING_PAYMENT ──pago──► PLACED ──loja aceita──► ACCEPTED �
    EXPIRED               REJECTED (reembolso automático)            PICKED_UP ──► DELIVERED
                        CANCELLED (cliente antes de ACCEPTED; admin a qualquer momento, com motivo)
 ```
+Sem app do entregador, a própria loja marca `PICKED_UP` e `DELIVERED` (D-014).
 Dinheiro na entrega pula `PENDING_PAYMENT` (vai direto a `PLACED`).
 
 ### Despacho da corrida (MVP)
 Quando o pedido fica `ACCEPTED`, o worker oferece a corrida ao entregador online mais próximo (Redis GEO) por 30 s; sem aceite, passa ao próximo; após N tentativas, alerta o admin. Valor do entregador = regra base + por km (configurável pelo admin).
 
 ## Tempo real
-Socket.IO autenticado pelo cookie de sessão. Salas: `order:{id}`, `store:{id}`, `courier:{id}`, `admin`. Eventos de domínio gravados na tabela `outbox` na mesma transação; o worker publica no Socket.IO (via Redis) e dispara Web Push. Clientes refazem `GET` do estado ao reconectar.
+Socket.IO autenticado pelo cookie de sessão, só de origens permitidas. Salas: `user:{id}` e `store:{id}` (depois, `courier:{id}`). O evento `order` só avisa que o pedido mudou; os dados vêm da API. As telas também buscam a cada 10 a 15 s, caso o aviso falhe. Eventos de domínio gravados na tabela `outbox` na mesma transação; o worker publica no Socket.IO (via Redis) e dispara Web Push. Clientes refazem `GET` do estado ao reconectar.
 
 ## Segurança
 - Segredos só em variáveis de ambiente (Coolify); `.env.example` sem valores.

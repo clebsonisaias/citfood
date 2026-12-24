@@ -1,0 +1,97 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import { Panel, Tabs } from "@/components/panel";
+import { Button, ErrorNote, Skeleton } from "@/components/ui";
+import { api, type MenuCategory, type OwnStore } from "@/lib/api";
+import { MenuEditor } from "./menu-editor";
+import { OrderBoard } from "./order-board";
+import { StoreForm } from "./store-form";
+
+interface Data {
+  store: OwnStore | null;
+  menu: MenuCategory[];
+}
+
+export function MerchantClient() {
+  return (
+    <Panel title="Portal do parceiro" path="/parceiro">
+      {() => <Dashboard />}
+    </Panel>
+  );
+}
+
+function Dashboard() {
+  const [data, setData] = useState<Data | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [tab, setTab] = useState<"orders" | "menu" | "store" | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setData(await api<Data>("/merchant/store"));
+      setError(null);
+    } catch (e) {
+      setError(e);
+    }
+  }, []);
+  useEffect(() => void load(), [load]);
+
+  if (!data)
+    return error ? (
+      <ErrorNote error={error}>
+        <Button variant="secondary" onClick={() => void load()}>
+          Tentar de novo
+        </Button>
+      </ErrorNote>
+    ) : (
+      <Skeleton />
+    );
+
+  const { store, menu } = data;
+  if (!store)
+    return (
+      <div className="mx-auto max-w-xl">
+        <h2 className="text-2xl font-semibold">Cadastre seu restaurante</h2>
+        <p className="mb-6 mt-1 text-sm text-muted">Depois de enviar, você já pode montar o cardápio. A CITmax confere os dados antes de liberar os pedidos.</p>
+        <StoreForm store={null} onSaved={load} />
+      </div>
+    );
+
+  const active = store.status === "active";
+  const current = tab ?? (active ? "orders" : "menu");
+  return (
+    <>
+      <h2 className="mb-3 text-2xl font-semibold">{store.name}</h2>
+      {store.status === "pending" && (
+        <p role="status" className="mb-4 rounded-xl border border-line bg-white p-4 text-sm">
+          <strong className="font-semibold">Aguardando aprovação da CITmax.</strong> Enquanto isso, monte o cardápio. Os pedidos são liberados depois da aprovação.
+        </p>
+      )}
+      {store.status === "blocked" && (
+        <p role="status" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          Restaurante bloqueado: ele não aparece para os clientes. Fale com a CITmax.
+        </p>
+      )}
+      <Tabs
+        value={current}
+        onChange={setTab}
+        tabs={[
+          ...(store.status !== "pending" ? [{ id: "orders" as const, label: "Pedidos" }] : []),
+          { id: "menu", label: "Cardápio" },
+          { id: "store", label: "Dados e entrega" },
+        ]}
+      />
+      {/* O quadro continua montado nas outras abas para o alerta de pedido novo não parar. */}
+      {store.status !== "pending" && (
+        <div hidden={current !== "orders"}>
+          <OrderBoard canOpen={active} />
+        </div>
+      )}
+      {current === "menu" && <MenuEditor menu={menu} reload={load} />}
+      {current === "store" && (
+        <div className="max-w-xl">
+          <StoreForm store={store} onSaved={load} />
+        </div>
+      )}
+    </>
+  );
+}

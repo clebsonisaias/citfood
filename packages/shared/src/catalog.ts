@@ -114,6 +114,8 @@ export const productInputSchema = z.object({
   optionGroups: z.array(optionGroupInputSchema).max(10).default([]),
 });
 export type ProductInput = z.infer<typeof productInputSchema>;
+/** Formato enviado pela tela, antes da validação. */
+export type ProductInputForm = z.input<typeof productInputSchema>;
 
 /** Endereço amigável da loja: "Açaí do Zé" → "acai-do-ze". */
 export const slugify = (name: string) =>

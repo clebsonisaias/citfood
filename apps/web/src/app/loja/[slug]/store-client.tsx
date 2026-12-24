@@ -1,0 +1,221 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { formatBRL, resolveOptions } from "@citfood/shared";
+import { CartBar } from "@/components/cart-bar";
+import { Button, Dialog, EmptyState, ErrorNote, PageHeader, Skeleton, Stepper, buttonClass } from "@/components/ui";
+import { ApiError, api, type MenuCategory, type MenuProduct, type PublicStore } from "@/lib/api";
+import { addToCart, useCart } from "@/lib/cart";
+import { useSession } from "@/lib/hooks";
+import { chosenAddress } from "@/lib/storage";
+
+interface Data {
+  store: PublicStore;
+  menu: MenuCategory[];
+}
+
+function groupRule(min: number, max: number) {
+  if (min === max) return `Escolha ${min}`;
+  if (min === 0) return `Escolha até ${max} (opcional)`;
+  return `Escolha de ${min} a ${max}`;
+}
+
+function ProductDialog({ store, product, onClose }: { store: PublicStore; product: MenuProduct; onClose: () => void }) {
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [quantity, setQuantity] = useState(1);
+  const [notes, setNotes] = useState("");
+  const [confirmSwap, setConfirmSwap] = useState(false);
+  const [missing, setMissing] = useState(false);
+  const cart = useCart();
+
+  const resolved = resolveOptions(product.optionGroups, chosen);
+  const all = product.optionGroups.flatMap((g) => g.options);
+  const unitPrice = product.price + all.filter((o) => chosen.includes(o.id)).reduce((n, o) => n + o.price, 0);
+
+  function toggle(groupIndex: number, id: string) {
+    const g = product.optionGroups[groupIndex]!;
+    const inGroup = g.options.map((o) => o.id);
+    setMissing(false);
+    setChosen((prev) => {
+      if (prev.includes(id)) return g.min === 1 && g.max === 1 ? prev : prev.filter((x) => x !== id);
+      if (g.max === 1) return [...prev.filter((x) => !inGroup.includes(x)), id];
+      return prev.filter((x) => inGroup.includes(x)).length >= g.max ? prev : [...prev, id];
+    });
+  }
+
+  function add() {
+    if (!resolved) return setMissing(true);
+    if (cart.store && cart.store.id !== store.id && !confirmSwap) return setConfirmSwap(true);
+    addToCart(
+      { id: store.id, slug: store.slug, name: store.name },
+      {
+        productId: product.id,
+        name: product.name,
+        optionIds: resolved.map((r) => r.option.id),
+        optionNames: resolved.map((r) => r.option.name),
+        unitPrice,
+        quantity,
+        notes: notes.trim(),
+      },
+    );
+    onClose();
+  }
+
+  return (
+    <Dialog title={product.name} onClose={onClose}>
+      <div className="flex flex-col gap-5">
+        {product.description && <p className="text-sm text-muted">{product.description}</p>}
+        {product.optionGroups.map((g, gi) => {
+          const count = g.options.filter((o) => chosen.includes(o.id)).length;
+          return (
+            <fieldset key={g.id} className="flex flex-col gap-1">
+              <legend className="mb-1 font-semibold">
+                {g.name}{" "}
+                <span className={`text-sm font-normal ${missing && count < g.min ? "text-red-700" : "text-muted"}`}>{groupRule(g.min, g.max)}</span>
+              </legend>
+              {g.options.map((o) => {
+                const on = chosen.includes(o.id);
+                return (
+                  <label key={o.id} className="flex min-h-11 items-center gap-3 rounded-xl px-2 hover:bg-surface">
+                    <input
+                      type={g.min === 1 && g.max === 1 ? "radio" : "checkbox"}
+                      name={g.id}
+                      checked={on}
+                      disabled={!on && g.max > 1 && count >= g.max}
+                      onChange={() => toggle(gi, o.id)}
+                      className="h-5 w-5 accent-teal"
+                    />
+                    <span className="flex-1">{o.name}</span>
+                    {o.price > 0 && <span className="text-sm text-muted">+ {formatBRL(o.price)}</span>}
+                  </label>
+                );
+              })}
+            </fieldset>
+          );
+        })}
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="obs" className="text-sm font-semibold">
+            Observação (opcional)
+          </label>
+          <textarea
+            id="obs"
+            rows={2}
+            maxLength={200}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            className="rounded-xl border border-line px-4 py-3 text-base outline-none focus:border-teal"
+          />
+        </div>
+        {missing && <ErrorNote error="Faltou escolher uma opção obrigatória." />}
+        {confirmSwap && (
+          <p role="alert" className="rounded-xl border border-line bg-surface p-3 text-sm">
+            Sua sacola tem itens de {cart.store?.name}. Ao continuar, ela será esvaziada para começar um pedido em {store.name}.
+          </p>
+        )}
+        <div className="flex items-center gap-3">
+          <Stepper value={quantity} onChange={setQuantity} label={product.name} />
+          <Button className="flex-1" onClick={add}>
+            {confirmSwap ? "Esvaziar e adicionar" : `Adicionar ${formatBRL(unitPrice * quantity)}`}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+export function StoreClient({ slug }: { slug: string }) {
+  const { user } = useSession();
+  const addressId = chosenAddress.use();
+  const [data, setData] = useState<Data | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [open, setOpen] = useState<MenuProduct | null>(null);
+
+  useEffect(() => {
+    if (user === undefined) return;
+    let live = true;
+    const path = `/stores/${encodeURIComponent(slug)}`;
+    api<Data>(user && addressId ? `${path}?addressId=${addressId}` : path)
+      .catch((e) => {
+        if (e instanceof ApiError && e.code === "ADDRESS_NOT_FOUND") return api<Data>(path);
+        throw e;
+      })
+      .then((d) => live && setData(d))
+      .catch((e) => live && setError(e));
+    return () => {
+      live = false;
+    };
+  }, [slug, user, addressId]);
+
+  if (error)
+    return (
+      <>
+        <PageHeader title="Cardápio" back="/" />
+        <div className="p-5">
+          <ErrorNote error={error}>
+            <Link href="/" className={buttonClass("secondary")}>
+              Ver restaurantes
+            </Link>
+          </ErrorNote>
+        </div>
+      </>
+    );
+  if (!data)
+    return (
+      <>
+        <PageHeader title="Cardápio" back="/" />
+        <div className="p-5">
+          <Skeleton rows={4} />
+        </div>
+      </>
+    );
+
+  const { store: s, menu } = data;
+  return (
+    <>
+      <PageHeader title={s.name} back="/" />
+      <section className="flex flex-col gap-1 border-b border-line bg-white px-5 py-4 text-sm text-muted">
+        <p>
+          {s.category} · {s.neighborhood}, {s.city}
+        </p>
+        {s.description && <p>{s.description}</p>}
+        <p>
+          {s.delivery?.available ? `Entrega ${formatBRL(s.delivery.fee)}` : `Entrega a partir de ${formatBRL(s.feeFrom)}`} · cerca de {s.etaMinutes} min
+          {s.minOrder > 0 && ` · mínimo ${formatBRL(s.minOrder)}`}
+        </p>
+        <p>Pagamento em dinheiro na entrega.</p>
+        {!s.isOpen && <p className="mt-2 rounded-xl bg-surface p-3 font-semibold text-ink">Fechado agora. Você pode ver o cardápio, mas o pedido só sai quando a loja abrir.</p>}
+        {s.delivery && !s.delivery.available && (
+          <p className="mt-2 rounded-xl bg-surface p-3 font-semibold text-ink">Este restaurante não entrega no endereço escolhido.</p>
+        )}
+      </section>
+      <div className="flex flex-col gap-7 px-5 pt-6">
+        {menu.length === 0 && <EmptyState title="Cardápio em preparação" text="Este restaurante ainda não publicou itens." />}
+        {menu.map((c) => (
+          <section key={c.id} aria-labelledby={c.id}>
+            <h2 id={c.id} className="mb-3 text-lg font-semibold">
+              {c.name}
+            </h2>
+            <ul className="flex flex-col gap-3">
+              {c.products.map((p) => (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    disabled={!p.available}
+                    onClick={() => setOpen(p)}
+                    className="flex w-full flex-col gap-1 rounded-2xl border border-line bg-white p-4 text-left enabled:hover:border-teal disabled:opacity-60"
+                  >
+                    <span className="font-semibold">{p.name}</span>
+                    {p.description && <span className="text-sm text-muted">{p.description}</span>}
+                    <span className="text-sm font-semibold text-teal-deep">{p.available ? formatBRL(p.price) : "Esgotado"}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+      <CartBar />
+      {open && <ProductDialog store={s} product={open} onClose={() => setOpen(null)} />}
+    </>
+  );
+}

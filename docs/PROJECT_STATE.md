@@ -1,27 +1,33 @@
 # CITfood — Estado do projeto
 
-**Estado atual:** Entrega 1 (base) publicada no Coolify (21/12/2026), projeto "CITfood": web https://citfood.187.53.114.79.sslip.io, API https://api-citfood.187.53.114.79.sslip.io. Revisão do Codex ainda pendente.
-**Última alteração (21/12/2026):** publicação no Coolify (Postgres/PostGIS, Redis, api, worker, web); imagem node escolhe api/worker pelo build arg `APP`. Health check do Coolify usa host 127.0.0.1 (localhost vira ::1 no Alpine).
-**UI (21/12/2026):** revisão com as skills de UX aplicada no PR de revisão de UI (ainda não publicada).
-**Decisões relevantes:** D-006 Mercado Pago; D-011 sessão/CSRF; D-012 Codex no Mac. Ver `docs/DECISIONS.md`.
-**Testes realizados (21/12/2026):** 24 testes passando (15 domínio, 1 migração/PostGIS, 8 API com Postgres e Redis reais); lint e typecheck sem erros; build de todos os apps; `/health` da API e da web respondendo ok; teste no navegador (iPhone 13) do cadastro pela tela Entrar com cookie httpOnly; `pnpm audit --prod` sem vulnerabilidades. Imagens Docker construídas e rodando no Coolify; `/health` da API (banco e Redis ok) e `/api/health` da web ok em produção; CORS web→API ok. Cadastro real em produção ainda não testado.
+**Estado atual:** o app faz o fluxo completo de um pedido pago em dinheiro (cadastro da loja → aprovação → cardápio → pedido → entrega). **Ainda não publicado.** No Coolify está a entrega 1 (projeto "CITfood": web https://citfood.187.53.114.79.sslip.io, API https://api-citfood.187.53.114.79.sslip.io).
+**Última alteração (24/12/2026):** catálogo, sacola, pedidos, quadro da loja com som, admin e avisos em tempo real (migração `0001_catalogo_pedidos`, só cria tabelas).
+**Decisões relevantes:** D-006 Mercado Pago; D-011 sessão/CSRF; D-012 Codex no Mac; D-013 a D-017 deste pedido em dinheiro. Ver `docs/DECISIONS.md`.
+**Testes realizados (24/12/2026):** 50 testes automatizados (27 domínio, 1 migração, 22 API com Postgres/PostGIS e Redis reais, incluindo concorrência, isolamento entre lojas e tempo real); fluxo completo no navegador (loja e admin em 1280 px, cliente em iPhone 13), com CEP e mapa simulados. ViaCEP e Nominatim reais ainda não foram testados (a nuvem não os alcança).
+
+## Para o primeiro pedido real
+1. Publicar api, worker e web (a API aplica a migração na subida). O **worker** precisa estar no ar: é ele que avisa a loja e recusa pedidos parados.
+2. Criar o primeiro admin: a pessoa cria a conta no app e, no terminal do contêiner da API, roda `node dist/cli/grant-role.js <email> admin`.
+3. Cadastrar o restaurante em `/parceiro`, aprovar e definir a comissão em `/admin`, abrir a loja e deixar o quadro aberto.
+4. Conferir em produção: CEP, localização do endereço e som no aparelho da loja.
 
 ## Pendências
 - Receber os SVGs do logo.
-- Revisão do Codex da entrega 1 (no Mac, fora do iCloud).
+- Revisão do Codex da entrega 1 e do pedido em dinheiro (no Mac, fora do iCloud).
 - Testar o cadastro pela tela Entrar em produção.
+- Do catálogo, ficaram para depois: fotos (MinIO), horários automáticos, cupons e aviso com o app fechado (Web Push).
 - Domínio próprio (hoje sslip.io). O Coolify publica a partir do branch `claude/project-thread-3g8c52`; trocar para `main` após o merge.
 
 ## Plano de entregas (Etapa 3)
 1. ✅ **Base:** monorepo, CI, Docker, Postgres/PostGIS/Redis, auth e papéis, tokens da marca, health checks.
-2. **Catálogo:** cadastro de restaurante (admin aprova), cardápio com adicionais, horários, área e taxa.
-3. **Cliente:** home, busca, loja, sacola, endereço, cálculo de taxa, cupom.
-4. **Pedido + quadro da loja:** máquina de estados, outbox, Socket.IO, alerta sonoro, acompanhar pedido.
-5. **Pagamentos:** dinheiro (troco), Pix e cartão via gateway com split, webhooks, reembolso.
+2. 🟡 **Catálogo** (falta: fotos, horários): cadastro de restaurante (admin aprova), cardápio com adicionais, horários, área e taxa.
+3. 🟡 **Cliente** (falta: cupom): home, busca, loja, sacola, endereço, cálculo de taxa, cupom.
+4. ✅ **Pedido + quadro da loja:** máquina de estados, outbox, Socket.IO, alerta sonoro, acompanhar pedido.
+5. **Pagamentos:** ✅ dinheiro (troco); falta Pix e cartão via gateway com split, webhooks, reembolso.
 6. **Entregador:** cadastro/aprovação, online, oferta de corrida, fluxo de entrega, rastreio no mapa.
 7. **Financeiro e admin:** comissão por loja, ledger, repasses, relatórios, cupons.
 8. **Publicação:** staging no Coolify, E2E Playwright, revisão Codex, produção (com autorização).
 
 Cada entrega: testes + revisão do Codex + atualização deste arquivo.
 
-**Próximo passo:** revisão do Codex da entrega 1 → entrega 2 (catálogo: restaurantes, cardápio, horários, área e taxa).
+**Próximo passo:** revisão do Codex → publicar (com autorização) → primeiro pedido real → Pix pelo Mercado Pago (entrega 5).

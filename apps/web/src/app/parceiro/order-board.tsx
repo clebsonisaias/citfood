@@ -1,0 +1,226 @@
+"use client";
+import { useEffect, useState } from "react";
+import { TERMINAL_STATUSES, formatAddress, formatBRL, type OrderStatus } from "@citfood/shared";
+import { IconBell } from "@/components/icons";
+import { OrderItems, OrderTotals } from "@/components/order-summary";
+import { Button, Dialog, ErrorNote, Field, Skeleton, buttonClass } from "@/components/ui";
+import { useAlarm, useWakeLock } from "@/lib/alarm";
+import { ApiError, api, type OrderView } from "@/lib/api";
+import { useAction, useLive } from "@/lib/hooks";
+import { FAILED, STATUS_LABEL, formatKm, formatPhone, formatTime } from "@/lib/order-text";
+
+const NEXT: Partial<Record<OrderStatus, { to: OrderStatus; label: string }>> = {
+  PLACED: { to: "ACCEPTED", label: "Aceitar pedido" },
+  ACCEPTED: { to: "PREPARING", label: "Começar preparo" },
+  PREPARING: { to: "READY", label: "Marcar como pronto" },
+  READY: { to: "PICKED_UP", label: "Saiu para entrega" },
+  PICKED_UP: { to: "DELIVERED", label: "Confirmar entrega" },
+};
+const COLUMNS: { title: string; statuses: OrderStatus[]; empty: string }[] = [
+  { title: "Novos", statuses: ["PLACED"], empty: "Os pedidos novos aparecem aqui com um alerta sonoro." },
+  { title: "Na cozinha", statuses: ["ACCEPTED", "PREPARING"], empty: "Nada em preparo." },
+  { title: "Entrega", statuses: ["READY", "PICKED_UP"], empty: "Nada para entregar." },
+];
+const REASONS = ["Item em falta", "Sem entregador agora", "Cozinha lotada", "Endereço fora da área"];
+
+export function OrderBoard({ canOpen }: { canOpen: boolean }) {
+  const { data, error, reload } = useLive<{ isOpen: boolean; orders: OrderView[] }>("/merchant/orders", 10_000);
+  const toggle = useAction();
+  const [rejecting, setRejecting] = useState<OrderView | null>(null);
+
+  const fresh = data?.orders.filter((o) => o.status === "PLACED").length ?? 0;
+  const alarm = useAlarm(fresh > 0);
+  useWakeLock(data?.isOpen ?? false);
+
+  useEffect(() => {
+    if (!fresh) return;
+    const before = document.title;
+    document.title = `(${fresh}) Pedido novo · CITfood`;
+    return () => {
+      document.title = before;
+    };
+  }, [fresh]);
+
+  if (!data) return error ? <ErrorNote error={error} /> : <Skeleton />;
+  const { isOpen, orders } = data;
+  const finished = orders.filter((o) => TERMINAL_STATUSES.has(o.status)).reverse();
+
+  return (
+    <div className="flex flex-col gap-5">
+      <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-white p-4" aria-label="Situação da loja">
+        <p className="mr-auto" role="status">
+          <span className={`font-semibold ${isOpen ? "text-teal-deep" : ""}`}>{isOpen ? "Loja aberta" : "Loja fechada"}</span>
+          <span className="block text-sm text-muted">{isOpen ? "Deixe esta tela aberta para ouvir os pedidos." : "Os clientes veem o cardápio, mas não conseguem pedir."}</span>
+        </p>
+        <Button variant="quiet" onClick={() => void alarm.enable(true)}>
+          <IconBell className="h-5 w-5" />
+          {alarm.ready ? "Testar som" : "Ativar som"}
+        </Button>
+        {(canOpen || isOpen) && (
+          <Button
+            variant={isOpen ? "secondary" : "primary"}
+            busy={toggle.busy}
+            onClick={() =>
+              void toggle.run(async () => {
+                await api("/merchant/store/open", { method: "POST", body: { open: !isOpen } });
+                await reload();
+              })
+            }
+          >
+            {isOpen ? "Fechar loja" : "Abrir loja"}
+          </Button>
+        )}
+      </section>
+      <ErrorNote error={toggle.error} />
+      {isOpen && !alarm.ready && <ErrorNote error="O som está desligado neste aparelho. Toque em “Ativar som” para ouvir os pedidos." />}
+      {!!error && <ErrorNote error="Sem conexão: pedidos novos podem não aparecer. Verifique a internet." />}
+
+      <div className="grid items-start gap-5 lg:grid-cols-3">
+        {COLUMNS.map((c) => {
+          const list = orders.filter((o) => c.statuses.includes(o.status));
+          return (
+            <section key={c.title} aria-label={c.title} className="flex min-w-0 flex-col gap-3">
+              <h3 className="font-semibold">
+                {c.title} <span className="text-muted">({list.length})</span>
+              </h3>
+              {list.length === 0 && <p className="rounded-2xl border border-dashed border-line p-4 text-sm text-muted">{c.empty}</p>}
+              {list.map((o) => (
+                <OrderCard key={o.id} order={o} reload={reload} onReject={() => setRejecting(o)} />
+              ))}
+            </section>
+          );
+        })}
+      </div>
+
+      {finished.length > 0 && (
+        <details className="rounded-2xl border border-line bg-white p-4">
+          <summary className="min-h-8 cursor-pointer font-semibold">Encerrados nas últimas 24 horas ({finished.length})</summary>
+          <ul className="mt-2 divide-y divide-line text-sm">
+            {finished.map((o) => (
+              <li key={o.id} className="flex flex-wrap justify-between gap-x-4 py-2">
+                <span>
+                  Nº {o.number} · {o.customerName} · {STATUS_LABEL[o.status]}
+                  {FAILED.has(o.status) && o.cancelReason && `: ${o.cancelReason}`}
+                </span>
+                <span className="tabular-nums">{formatBRL(o.total)}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {rejecting && <RejectDialog order={rejecting} onClose={() => setRejecting(null)} reload={reload} />}
+    </div>
+  );
+}
+
+/** Minutos que faltam para a recusa automática. */
+function Countdown({ until }: { until: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 5_000);
+    return () => clearInterval(t);
+  }, []);
+  const min = Math.ceil((new Date(until).getTime() - now) / 60_000);
+  return (
+    <p className="text-sm font-semibold text-red-700">
+      {min > 0 ? `Responda em até ${min} min ou o pedido será recusado.` : "Prazo encerrado: o pedido será recusado."}
+    </p>
+  );
+}
+
+function OrderCard({ order: o, reload, onReject }: { order: OrderView; reload: () => Promise<void>; onReject: () => void }) {
+  const { busy, error, run } = useAction();
+  const next = NEXT[o.status];
+  return (
+    <article aria-label={`Pedido ${o.number}`} className={`flex flex-col gap-3 rounded-2xl border bg-white p-4 ${o.status === "PLACED" ? "border-2 border-teal" : "border-line"}`}>
+      <header className="flex items-baseline justify-between gap-3">
+        <span className="text-lg font-semibold">Nº {o.number}</span>
+        <span className="text-sm text-muted">
+          {o.status === "PLACED" ? "Novo" : STATUS_LABEL[o.status]} · {formatTime(o.createdAt)}
+        </span>
+      </header>
+      {o.status === "PLACED" && <Countdown until={o.respondBy} />}
+      <OrderItems order={o} />
+      <OrderTotals order={o} />
+      <div className="rounded-xl bg-surface p-3 text-sm">
+        <p className="font-semibold">{o.customerName}</p>
+        <p>{formatAddress(o.address)}</p>
+        <p className="text-muted">Cerca de {formatKm(o.distanceM)}</p>
+        <div className="mt-1 flex flex-wrap gap-x-4">
+          <a href={`tel:${o.customerPhone}`} className="inline-flex min-h-11 items-center font-semibold text-teal-deep hover:underline">
+            Ligar {formatPhone(o.customerPhone)}
+          </a>
+          <a
+            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(formatAddress({ ...o.address, complement: null }))}`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-11 items-center font-semibold text-teal-deep hover:underline"
+          >
+            Abrir no mapa
+          </a>
+        </div>
+      </div>
+      <ErrorNote error={error} />
+      {next && (
+        <Button
+          busy={busy}
+          onClick={() =>
+            void run(async () => {
+              try {
+                await api(`/merchant/orders/${o.id}/status`, { method: "POST", body: { to: next.to } });
+              } finally {
+                await reload();
+              }
+            })
+          }
+        >
+          {next.label}
+        </Button>
+      )}
+      {o.status === "PLACED" && (
+        <button type="button" onClick={onReject} className={buttonClass("danger")}>
+          Recusar
+        </button>
+      )}
+    </article>
+  );
+}
+
+function RejectDialog({ order, onClose, reload }: { order: OrderView; onClose: () => void; reload: () => Promise<void> }) {
+  const [reason, setReason] = useState("");
+  const { busy, error, setError, run } = useAction();
+  return (
+    <Dialog title={`Recusar pedido nº ${order.number}`} onClose={onClose}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (reason.trim().length < 3) return setError("Escolha ou escreva o motivo. O cliente vai ver.");
+          void run(async () => {
+            try {
+              await api(`/merchant/orders/${order.id}/status`, { method: "POST", body: { to: "REJECTED", reason } });
+            } catch (err) {
+              // O pedido já mudou (cliente cancelou, por exemplo): o quadro atualizado mostra a situação.
+              if (!(err instanceof ApiError && err.code === "INVALID_TRANSITION")) throw err;
+            }
+            await reload();
+            onClose();
+          });
+        }}
+      >
+        <div className="flex flex-wrap gap-2">
+          {REASONS.map((r) => (
+            <Button key={r} variant={reason === r ? "primary" : "secondary"} aria-pressed={reason === r} onClick={() => setReason(r)}>
+              {r}
+            </Button>
+          ))}
+        </div>
+        <Field label="Motivo" maxLength={200} hint="O cliente vai ver este texto." value={reason} onChange={(e) => setReason(e.target.value)} />
+        <ErrorNote error={error} />
+        <Button type="submit" variant="danger" busy={busy}>
+          Recusar pedido
+        </Button>
+      </form>
+    </Dialog>
+  );
+}

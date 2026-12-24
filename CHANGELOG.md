@@ -4,10 +4,19 @@
 ### Publicado
 - 21/12/2026: entrega 1 no Coolify (web, api, worker, Postgres/PostGIS e Redis).
 
+### Corrigido
+- 24/12/2026: a tela de criar conta quebrava ao sair de um campo preenchido.
+
 ### Alterado
+- 24/12/2026: retirado da home o aviso “Frete grátis no seu 1º pedido” até existirem cupons.
 - 21/12/2026: revisão de UI (skills de UX): ícones nas categorias e na barra inferior (texto saiu de 11px para 12px, aba ativa marcada), endereço com ícone e seta, busca com rótulo e fonte de 16px (sem zoom no iPhone), estado vazio com ação “Cadastrar meu restaurante”, formulário de entrar com validação ao sair do campo e foco no primeiro erro, tela de sucesso com próximo passo, botão “Voltar”, “Tentar de novo” na página offline e “Em breve” no lugar de “Próxima entrega” nos painéis.
 
 ### Adicionado
+- 24/12/2026: primeiro pedido em dinheiro, de ponta a ponta:
+  - Parceiro: cadastro do restaurante, cardápio com adicionais, taxa por distância, pedido mínimo, botão de abrir e fechar, quadro de pedidos em tempo real com alerta sonoro.
+  - Cliente: lista de restaurantes, cardápio, sacola, endereços (CEP ou GPS), troco, acompanhamento e histórico de pedidos.
+  - Admin: aprovação e bloqueio de restaurantes, comissão por loja, lista e cancelamento de pedidos.
+  - Worker: publica os avisos (outbox → Socket.IO) e recusa pedidos sem resposta em 8 minutos.
 - Entrega 1 (base): monorepo pnpm/Turborepo; PWA Next.js com manifest, service worker e página offline; home do cliente seguindo o design; telas provisórias de parceiro, entregador e admin.
 - API Fastify com `/health` (Postgres + Redis), cadastro, login e logout com sessão em cookie httpOnly, papéis (cliente, parceiro, entregador, admin), proteção por origem (CSRF) e limite de tentativas.
 - Banco PostgreSQL + PostGIS com migração inicial (users, user_roles, sessions, outbox), aplicada na subida da API.

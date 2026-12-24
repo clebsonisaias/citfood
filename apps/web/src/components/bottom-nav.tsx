@@ -4,8 +4,8 @@ import { IconHome, IconReceipt, IconSearch, IconUser } from "./icons";
 const ITEMS = [
   { label: "Início", href: "/", Icon: IconHome },
   { label: "Busca", href: "/#buscar", Icon: IconSearch },
-  { label: "Pedidos", href: "/entrar", Icon: IconReceipt },
-  { label: "Perfil", href: "/entrar", Icon: IconUser },
+  { label: "Pedidos", href: "/pedidos", Icon: IconReceipt },
+  { label: "Perfil", href: "/perfil", Icon: IconUser },
 ] as const;
 
 /** Barra inferior do app do cliente. `current` marca a aba ativa. */

@@ -17,7 +17,6 @@ const { db, sql, close } = createDb(DATABASE_URL, { max: 2 });
 const QUEUE = "citfood-maintenance";
 const queue = new Queue(QUEUE, { connection });
 await queue.upsertJobScheduler("heartbeat", { every: 60_000 }, { name: "heartbeat" });
-await queue.upsertJobScheduler("reject-unanswered", { every: 15_000 }, { name: "reject-unanswered" });
 
 const worker = new Worker(
   QUEUE,
@@ -26,7 +25,6 @@ const worker = new Worker(
       await sql`select 1`;
       return { at: new Date().toISOString() };
     }
-    if (job.name === "reject-unanswered") return { rejected: await rejectUnansweredOrders(db) };
     throw new Error(`Job desconhecido: ${job.name}`);
   },
   { connection, removeOnComplete: { count: 100 }, removeOnFail: { count: 500 } },
@@ -40,24 +38,32 @@ const publish = (topic: string, payload: string) => {
   emitter.to([`store:${e.storeId}`, `user:${e.customerId}`]).emit("order", { orderId: e.orderId, status: e.status });
 };
 
-// Laço próprio em vez de fila: um aviso de pedido novo não pode esperar mais que cerca de um segundo.
+/**
+ * Laços próprios em vez de fila: dependem só do banco, então continuam se o Redis perder os agendamentos,
+ * e o aviso de pedido novo sai em cerca de um segundo.
+ */
 let stopping = false;
-const relayLoop = (async () => {
+async function loop(name: string, waitMs: number, run: () => Promise<number>) {
   while (!stopping) {
-    let sent = 0;
+    let handled = 0;
     try {
-      sent = await relayOutbox(db, publish);
+      handled = await run();
     } catch (err) {
-      console.error("[worker] outbox falhou:", (err as Error).message);
+      console.error(`[worker] ${name} falhou:`, (err as Error).message);
     }
-    if (!sent) await new Promise((r) => setTimeout(r, 1_000));
+    if (handled) continue;
+    for (let waited = 0; waited < waitMs && !stopping; waited += 500) await new Promise((r) => setTimeout(r, 500));
   }
-})();
+}
+const loops = Promise.all([
+  loop("outbox", 1_000, () => relayOutbox(db, publish)),
+  loop("recusa por falta de resposta", 15_000, () => rejectUnansweredOrders(db)),
+]);
 console.log("[worker] pronto");
 
 const shutdown = async () => {
   stopping = true;
-  await relayLoop;
+  await loops;
   await worker.close();
   await queue.close();
   await close();
