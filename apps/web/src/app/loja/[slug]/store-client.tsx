@@ -7,6 +7,7 @@ import { Button, Dialog, EmptyState, ErrorNote, PageHeader, Skeleton, Stepper, b
 import { ApiError, api, type MenuCategory, type MenuProduct, type PublicStore } from "@/lib/api";
 import { addToCart, useCart } from "@/lib/cart";
 import { useSession } from "@/lib/hooks";
+import { photoUrl } from "@/lib/photos";
 import { chosenAddress } from "@/lib/storage";
 
 interface Data {
@@ -66,6 +67,7 @@ function ProductDialog({ store, product, onClose }: { store: PublicStore; produc
   return (
     <Dialog title={product.name} onClose={onClose}>
       <div className="flex flex-col gap-5">
+        {product.photoId && <img src={photoUrl(product.photoId, "large")} alt={`Foto de ${product.name}`} className="aspect-[4/3] w-full rounded-2xl bg-surface object-cover" />}
         {product.description && <p className="text-sm text-muted">{product.description}</p>}
         {product.optionGroups.map((g, gi) => {
           const count = g.options.filter((o) => chosen.includes(o.id)).length;
@@ -196,6 +198,7 @@ export function StoreClient({ slug }: { slug: string }) {
   return (
     <>
       <PageHeader title={s.name} back="/" />
+      {s.photoId && <img src={photoUrl(s.photoId, "large")} alt={`Foto de ${s.name}`} className="aspect-[2/1] w-full bg-line object-cover" />}
       <section className="flex flex-col gap-1 border-b border-line bg-white px-5 py-4 text-sm text-muted">
         <p>
           {s.category} · {s.neighborhood}, {s.city}
@@ -245,11 +248,14 @@ export function StoreClient({ slug }: { slug: string }) {
                     type="button"
                     disabled={!p.available}
                     onClick={() => setOpen(p)}
-                    className="flex w-full flex-col gap-1 rounded-2xl border border-line bg-white p-4 text-left enabled:hover:border-teal disabled:opacity-60"
+                    className="flex w-full items-start gap-4 rounded-2xl border border-line bg-white p-4 text-left enabled:hover:border-teal disabled:opacity-60"
                   >
-                    <span className="font-semibold">{p.name}</span>
-                    {p.description && <span className="text-sm text-muted">{p.description}</span>}
-                    <span className="text-sm font-semibold text-teal-deep">{!p.available ? (p.isMeal ? "Indisponível hoje" : "Esgotado") : p.isMeal ? `Montar por ${formatBRL(p.price)}` : formatBRL(p.price)}</span>
+                    <span className="flex min-w-0 flex-1 flex-col gap-1">
+                      <span className="font-semibold">{p.name}</span>
+                      {p.description && <span className="text-sm text-muted">{p.description}</span>}
+                      <span className="text-sm font-semibold text-teal-deep">{!p.available ? (p.isMeal ? "Indisponível hoje" : "Esgotado") : p.isMeal ? `Montar por ${formatBRL(p.price)}` : formatBRL(p.price)}</span>
+                    </span>
+                    {p.photoId && <img src={photoUrl(p.photoId, "thumb")} alt="" width={96} height={96} loading="lazy" className="h-24 w-24 flex-none rounded-xl bg-surface object-cover" />}
                   </button>
                 </li>
               ))}

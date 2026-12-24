@@ -6,6 +6,7 @@ import { dailyMenuOf } from "../services/daily-menu.js";
 import type { Geocoder } from "../services/geocoder.js";
 import { GeocoderUnavailableError } from "../services/geocoder.js";
 import { HttpError, parse, parseId, resolveDeliveryPoint } from "../services/http.js";
+import { storePhotos, productPhotos } from "../services/photos.js";
 import { deliveryQuote, ownAddress, type AddressRow, type StoreRow } from "../services/quote.js";
 
 const MAX_ADDRESSES = 10;
@@ -13,7 +14,7 @@ const MAX_ADDRESSES = 10;
 const publicAddress = ({ userId: _u, lat: _la, lng: _ln, createdAt: _c, ...a }: AddressRow) => a;
 
 /** Dados da loja que qualquer pessoa pode ver (sem documento, dono, comissão ou coordenadas). */
-const publicStore = (s: StoreRow, to: AddressRow | null) => {
+const publicStore = (s: StoreRow, to: AddressRow | null, photoId: string | null) => {
   const { open, changesAt } = openStatus(s);
   return {
     id: s.id,
@@ -21,6 +22,7 @@ const publicStore = (s: StoreRow, to: AddressRow | null) => {
     name: s.name,
     description: s.description,
     category: s.category,
+    photoId,
     neighborhood: s.neighborhood,
     city: s.city,
     state: s.state,
@@ -36,9 +38,10 @@ const publicStore = (s: StoreRow, to: AddressRow | null) => {
 };
 
 export async function loadMenu(db: Database, storeId: string) {
-  const [categories, items] = await Promise.all([
+  const [categories, items, photoOf] = await Promise.all([
     db.select().from(menuCategories).where(eq(menuCategories.storeId, storeId)).orderBy(asc(menuCategories.createdAt)),
     db.select().from(products).where(eq(products.storeId, storeId)).orderBy(asc(products.createdAt)),
+    productPhotos(db, storeId),
   ]);
   return categories.map((c) => ({
     id: c.id,
@@ -51,6 +54,7 @@ export async function loadMenu(db: Database, storeId: string) {
         name: p.name,
         description: p.description,
         price: p.price,
+        photoId: photoOf.get(p.id) ?? null,
         available: p.available,
         optionGroups: p.optionGroups,
         mealRules: p.mealRules,
@@ -69,7 +73,8 @@ export async function catalogRoutes(app: FastifyInstance, opts: { db: Database; 
   app.get<{ Querystring: { addressId?: string } }>("/stores", async (req) => {
     const to = await destination(req.user?.id, req.query.addressId);
     const rows = await db.select().from(stores).where(eq(stores.status, "active")).orderBy(asc(stores.name));
-    const list = rows.map((s) => publicStore(s, to));
+    const photoOf = await storePhotos(db, rows.map((s) => s.id));
+    const list = rows.map((s) => publicStore(s, to, photoOf.get(s.id) ?? null));
     // Abertas e dentro da área primeiro; depois, a mais próxima.
     const rank = (s: (typeof list)[number]) => (s.isOpen ? 0 : 2) + (s.delivery && !s.delivery.available ? 1 : 0);
     return {
@@ -84,10 +89,14 @@ export async function catalogRoutes(app: FastifyInstance, opts: { db: Database; 
       .where(and(eq(stores.slug, req.params.slug), eq(stores.status, "active")));
     if (!store) throw new HttpError(404, "STORE_NOT_FOUND");
     const to = await destination(req.user?.id, req.query.addressId);
-    const [menu, daily] = await Promise.all([loadMenu(db, store.id), dailyMenuOf(db, store)]);
+    const [menu, daily, photoOf] = await Promise.all([
+      loadMenu(db, store.id),
+      dailyMenuOf(db, store),
+      storePhotos(db, [store.id]),
+    ]);
     const hasMeals = menu.some((c) => c.products.some((p) => p.mealRules.length > 0));
     return {
-      store: publicStore(store, to),
+      store: publicStore(store, to, photoOf.get(store.id) ?? null),
       menu: menu
         .filter((c) => c.products.length > 0)
         .map((c) => ({

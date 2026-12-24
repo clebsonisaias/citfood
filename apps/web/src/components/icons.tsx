@@ -48,6 +48,9 @@ export const IconBell = (p: P) => (
 export const IconCheck = (p: P) => (
   <svg {...base} {...p}><path d="m5 12 5 5 9-10" /></svg>
 );
+export const IconCamera = (p: P) => (
+  <svg {...base} {...p}><path d="M4 7h3.5L9 4.5h6L16.5 7H20a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z" /><circle cx="12" cy="13" r="3.5" /></svg>
+);
 
 /* Categorias */
 export const IconBurger = (p: P) => (

@@ -22,7 +22,7 @@ export const dailyMenuInputSchema = z.object({ itemIds: z.array(z.uuid()).max(40
 /** Até quantos dias à frente a loja pode deixar o cardápio pronto (hoje incluído). */
 export const DAILY_MENU_DAYS = 7;
 /** O "hoje" do cardápio vira às 4h, para não trocar o cardápio de quem atende depois da meia-noite. */
-const DAY_STARTS_AT_HOUR = 4;
+export const DAY_STARTS_AT_HOUR = 4;
 
 /** Dia do cardápio (AAAA-MM-DD) no fuso da loja. */
 export function menuDay(now: Date, timeZone: string): string {

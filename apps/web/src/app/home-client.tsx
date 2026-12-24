@@ -8,6 +8,7 @@ import { Logo } from "@/components/logo";
 import { Button, EmptyState, ErrorNote, Skeleton, buttonClass } from "@/components/ui";
 import { ApiError, api, type PublicStore, type SavedAddress } from "@/lib/api";
 import { useSession } from "@/lib/hooks";
+import { photoUrl } from "@/lib/photos";
 import { formatKm } from "@/lib/order-text";
 import { chosenAddress } from "@/lib/storage";
 import { CartBar } from "@/components/cart-bar";
@@ -26,23 +27,26 @@ const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").
 function StoreCard({ store: s }: { store: PublicStore }) {
   const far = s.delivery && !s.delivery.available;
   return (
-    <Link href={`/loja/${s.slug}`} className="flex flex-col gap-1 rounded-2xl border border-line bg-white p-4 hover:border-teal">
-      <span className="flex items-start justify-between gap-3">
-        <span className="font-semibold">{s.name}</span>
-        <span className={`flex-none rounded-full px-2.5 py-0.5 text-xs font-semibold ${s.isOpen ? "bg-mint/15 text-teal-deep" : "bg-surface text-muted"}`}>
-          {s.isOpen ? "Aberto" : "Fechado"}
+    <Link href={`/loja/${s.slug}`} className="flex items-start gap-4 rounded-2xl border border-line bg-white p-4 hover:border-teal">
+      {s.photoId && <img src={photoUrl(s.photoId, "thumb")} alt="" width={80} height={80} loading="lazy" className="h-20 w-20 flex-none rounded-xl bg-surface object-cover" />}
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="flex items-start justify-between gap-3">
+          <span className="font-semibold">{s.name}</span>
+          <span className={`flex-none rounded-full px-2.5 py-0.5 text-xs font-semibold ${s.isOpen ? "bg-mint/15 text-teal-deep" : "bg-surface text-muted"}`}>
+            {s.isOpen ? "Aberto" : "Fechado"}
+          </span>
         </span>
-      </span>
-      <span className="text-sm text-muted">
-        {s.category} · {s.neighborhood}
-      </span>
-      {!s.isOpen && s.opensAt && <span className="text-sm font-medium">Abre {formatMoment(new Date(s.opensAt), new Date(), storeTimeZone(s.state))}</span>}
-      <span className="text-sm text-muted">
-        {far
-          ? "Não entrega no seu endereço"
-          : s.delivery?.available
-            ? `Entrega ${formatBRL(s.delivery.fee)} · ${formatKm(s.delivery.distanceM)} · cerca de ${s.etaMinutes} min`
-            : `Entrega a partir de ${formatBRL(s.feeFrom)} · cerca de ${s.etaMinutes} min`}
+        <span className="text-sm text-muted">
+          {s.category} · {s.neighborhood}
+        </span>
+        {!s.isOpen && s.opensAt && <span className="text-sm font-medium">Abre {formatMoment(new Date(s.opensAt), new Date(), storeTimeZone(s.state))}</span>}
+        <span className="text-sm text-muted">
+          {far
+            ? "Não entrega no seu endereço"
+            : s.delivery?.available
+              ? `Entrega ${formatBRL(s.delivery.fee)} · ${formatKm(s.delivery.distanceM)} · cerca de ${s.etaMinutes} min`
+              : `Entrega a partir de ${formatBRL(s.feeFrom)} · cerca de ${s.etaMinutes} min`}
+        </span>
       </span>
     </Link>
   );

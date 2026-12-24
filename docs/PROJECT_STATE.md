@@ -19,17 +19,20 @@ Pronta e testada em cima do painel da loja, sem publicar (D-030, D-031; migraç�
 ## Correções de segurança (24/12/2026)
 Prontas e testadas, sem publicar (D-032 a D-035; migração `0004_seguranca`, só acrescenta colunas e um índice): limites contra pedidos falsos, limite de senhas por conta, conferência do GPS, nova análise de loja que muda nome ou endereço, bloqueio de contas, troca de senha e saída de todos os aparelhos. Antes de publicar, confira se há só um proxy na frente da API (`TRUST_PROXY_HOPS=1`).
 
+## Fotos, divulgação e resumo do dia (24/12/2026)
+Prontos e testados sobre o PR 8, sem publicar (D-060 a D-062; migração `0007_fotos`, só cria a tabela `photos`). Falta a revisão do Codex. **Antes de imprimir QR codes, definir o domínio próprio.** As migrações `0005` e `0006` são de outros dois branches: ao juntar, deixe a data (`when`) em ordem crescente no `_journal.json`, porque o Drizzle pula, sem avisar, uma migração mais antiga que a última aplicada.
+
 ## Pendências
 - Segurança: confirmar telefone por código e recuperar senha (dependem de serviço de SMS/WhatsApp e de e-mail).
 - Receber os SVGs do logo.
 - Revisão do Codex da entrega 1 e do pedido em dinheiro (no Mac, fora do iCloud).
 - Testar o cadastro pela tela Entrar em produção.
-- Do catálogo, ficaram para depois: fotos (MinIO), cupons e aviso com o app fechado (Web Push).
+- Do catálogo, ficaram para depois: cupons e aviso com o app fechado (Web Push).
 - Domínio próprio (hoje sslip.io). O Coolify publica a partir do branch `claude/project-thread-3g8c52`; trocar para `main` após o merge.
 
 ## Plano de entregas (Etapa 3)
 1. ✅ **Base:** monorepo, CI, Docker, Postgres/PostGIS/Redis, auth e papéis, tokens da marca, health checks.
-2. 🟡 **Catálogo** (falta: fotos): cadastro de restaurante (admin aprova), cardápio com adicionais, horários, área e taxa.
+2. ✅ **Catálogo**: cadastro de restaurante (admin aprova), cardápio com adicionais, horários, área e taxa.
 3. 🟡 **Cliente** (falta: cupom): home, busca, loja, sacola, endereço, cálculo de taxa, cupom.
 4. ✅ **Pedido + quadro da loja:** máquina de estados, outbox, Socket.IO, alerta sonoro, acompanhar pedido.
 5. **Pagamentos:** ✅ dinheiro (troco); falta Pix e cartão via gateway com split, webhooks, reembolso.
