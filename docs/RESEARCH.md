@@ -132,3 +132,44 @@ Legenda: **E** = essencial (MVP) · **D** = desejável (logo após o MVP) · **F
 ## 4. Fontes complementares
 - Split de pagamento Asaas: https://docs.asaas.com/docs/split-de-pagamentos
 - Comparativo de gateways com split (BR): https://hackceleration.com/pt/labs/funcionalidades/gateway-de-pagamento-com-split
+
+## 5. Segunda rodada (24/12/2026)
+
+> Fonte: busca do GitHub e leitura dos READMEs e da documentação, sem rodar os projetos nem ler o código. Estrelas e último push consultados em 24/12/2026. Continua valendo a D-009: só ideias.
+
+| Projeto | O que é | Licença | Último push | ★ |
+|---|---|---|---|---|
+| [CoopCycle](https://github.com/coopcycle/coopcycle-web) | Marketplace e despacho de entregas | Coopyleft: uso comercial só para cooperativas | 2026-12 | 607 |
+| [Fleetbase](https://github.com/fleetbase/fleetbase) e [Storefront](https://github.com/fleetbase/storefront) | Logística, com extensão de lojas | AGPL-3.0 | 2026-12 | 5.185 / 13 |
+| [siam-cloud](https://github.com/siam1026/siam-cloud) | Delivery chinês com vários lojistas (estilo Meituan) | Apache-2.0 | 2026-12 | 353 |
+| [nextorders/food](https://github.com/nextorders/food) | Vitrine de delivery para marca própria | MIT | 2026-12 | 95 |
+| [TavoloFlow](https://github.com/lorenzoyang/TavoloFlow) | Pedido na mesa por QR, um restaurante | AGPL-3.0 | 2026-12 | 40 |
+| [OpenPDV](https://github.com/hpgestaodigital/openpdv) | PDV brasileiro com cardápio e despacho | MIT | 2026-12 | 0 |
+| [Comandiva](https://github.com/MayconMeneses/Comandiva) | Pedidos para restaurante brasileiro | Não identificada | 2026-12 | 1 |
+| [espetinho-vitoria](https://github.com/Alan-silva01/espetinho-vitoria) | Delivery brasileiro de uma loja | Não identificada | não consultado | não consultado |
+
+OpenPDV, Comandiva e espetinho-vitoria quase não têm uso público: servem como lista de funções para o Brasil, não como prova de que funcionam em escala.
+Não lidos (limite de acesso): OpenEats, mesa-livre e moca-delivery.
+
+### Ideias para o CITfood, por prioridade (avaliação nossa)
+
+**Antes ou logo depois do primeiro pedido real**
+1. **Horário automático**, da loja e também por item (Storefront). O espetinho-vitoria bloqueia pedidos sozinho quando a loja está fechada.
+2. **Alerta de pedido atrasado** no quadro: limite de tempo por etapa (OpenPDV) e barra de tempo de preparo (Comandiva).
+3. **Impressão automática** do pedido em impressora térmica, com um programa pequeno no computador da loja; sem ele, usa a impressão do navegador (OpenPDV).
+4. **Taxa por bairro**, além da taxa por km (OpenPDV, espetinho-vitoria).
+
+**Com Pix e crescimento da base**
+5. **WhatsApp por etapa do pedido** (OpenPDV). Ele usa o WAHA, servidor não oficial; para o CITfood, preferir a API oficial, pelo risco de bloqueio do número.
+6. **"Quem pediu isso também levou"** na sacola (nextorders).
+7. **Convide um amigo e ganhe** e pontos (siam-cloud, espetinho-vitoria).
+8. **Pedido agendado** com limite de horário (CoopCycle); o OpenPDV cobra 50% adiantado.
+
+**Com o app do entregador**
+9. **Entregador pega a corrida** numa lista (siam-cloud), como alternativa a oferecer ao mais próximo. Mais simples para começar com poucos entregadores.
+10. **Rota numerada** com várias entregas (OpenPDV) e painel para arrastar a corrida até o entregador (CoopCycle).
+11. **Entrega falhou, com motivo** (CoopCycle) e **prova de entrega** por foto (Fleetbase).
+12. **Fila sem internet**: a etapa concluída sem sinal é enviada depois (Fleetbase, ainda em desenvolvimento lá).
+13. **Área de entrega desenhada no mapa** (CoopCycle, arquivo GeoJSON).
+
+**Já temos:** proteção contra pedido duplicado (também destacada no TavoloFlow), som no quadro e grupos de adicionais (PR 4).
