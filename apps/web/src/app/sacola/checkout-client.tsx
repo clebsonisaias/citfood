@@ -250,7 +250,7 @@ export function CheckoutClient() {
               <div className="min-w-0 flex-1">
                 <p className="font-medium">
                   {i.name}
-                  {i.plan && <span className="ml-2 rounded-full bg-promo px-2 py-0.5 text-xs font-semibold text-promo-ink">Plano semanal</span>}
+                  {i.plan && <span className="ml-2 inline-block whitespace-nowrap rounded-full bg-promo px-2 py-0.5 text-xs font-semibold text-promo-ink">Plano semanal</span>}
                 </p>
                 {i.optionNames.length > 0 && <p className="text-sm text-muted">{i.optionNames.join(", ")}</p>}
                 {i.notes && <p className="text-sm text-muted">Obs.: {i.notes}</p>}

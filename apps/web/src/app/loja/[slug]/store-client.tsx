@@ -257,7 +257,7 @@ export function StoreClient({ slug }: { slug: string }) {
             {day && <p className="text-sm text-muted">O cardápio abaixo é o desse dia. Você escolhe o horário na sacola.</p>}
             {schedule.planDiscount && schedule.planDays.length > 0 && (
               <Button variant="secondary" onClick={() => setDialog("plan")}>
-                Fechar 5 marmitas com {schedule.planDiscount}% de desconto
+                Fechar plano com {schedule.planDiscount}% de desconto
               </Button>
             )}
             {schedule.groups && canSchedule && (

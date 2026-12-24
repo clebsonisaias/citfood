@@ -96,7 +96,7 @@ function Dashboard({ isMerchant }: { isMerchant: boolean }) {
       {/* O quadro continua montado nas outras abas para o alerta de pedido novo não parar. */}
       {hasBoard && (
         <div hidden={current !== "orders"}>
-          <OrderBoard canOpen={active} storeName={store.name} />
+          <OrderBoard canOpen={active} storeName={store.name} schedules={!!store.scheduling} />
         </div>
       )}
       {current === "agenda" && (

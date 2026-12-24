@@ -33,8 +33,8 @@ const LATE_TEXT: Record<LateReason, string> = {
   route: "Demorando na entrega",
 };
 
-function openingText(b: Board, now: Date) {
-  if (!b.autoHours) return b.isOpen ? "Deixe esta tela aberta para ouvir os pedidos." : "Os clientes veem o cardápio, mas não conseguem pedir.";
+function openingText(b: Board, now: Date, schedules: boolean) {
+  if (!b.autoHours) return b.isOpen ? "Deixe esta tela aberta para ouvir os pedidos." : schedules ? "Os clientes só conseguem deixar marmita agendada." : "Os clientes veem o cardápio, mas não conseguem pedir.";
   const when = b.changesAt && formatMoment(new Date(b.changesAt), now, storeTimeZone(b.state));
   if (b.isOpen) return `${b.manual ? "Aberta fora do horário. " : ""}${when ? `Fecha ${when}. ` : ""}Deixe esta tela aberta para ouvir os pedidos.`;
   return `${b.manual ? "Fechada antes do horário. " : ""}${when ? `Abre sozinha ${when}.` : "Abra pelo botão."}`;
@@ -55,7 +55,7 @@ function useServerNow(serverNow: string | undefined) {
   return useMemo(() => new Date(tick + skew), [tick, skew]);
 }
 
-export function OrderBoard({ canOpen, storeName }: { canOpen: boolean; storeName: string }) {
+export function OrderBoard({ canOpen, storeName, schedules }: { canOpen: boolean; storeName: string; schedules: boolean }) {
   const { data, error, reload } = useLive<Board>("/merchant/orders", 10_000);
   const toggle = useAction();
   const [rejecting, setRejecting] = useState<OrderView | null>(null);
@@ -109,7 +109,7 @@ export function OrderBoard({ canOpen, storeName }: { canOpen: boolean; storeName
       <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-white p-4" aria-label="Situação da loja">
         <p className="mr-auto" role="status">
           <span className={`font-semibold ${isOpen ? "text-teal-deep" : ""}`}>{isOpen ? "Loja aberta" : "Loja fechada"}</span>
-          <span className="block text-sm text-muted">{openingText(data, now)}</span>
+          <span className="block text-sm text-muted">{openingText(data, now, schedules)}</span>
         </p>
         <Button variant="quiet" onClick={() => void alarm.enable(true)}>
           <IconBell className="h-5 w-5" />

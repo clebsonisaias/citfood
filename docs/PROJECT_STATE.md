@@ -19,6 +19,9 @@ Pronta e testada em cima do painel da loja, sem publicar (D-030, D-031; migraç�
 ## Correções de segurança (24/12/2026)
 Prontas e testadas, sem publicar (D-032 a D-035; migração `0004_seguranca`, só acrescenta colunas e um índice): limites contra pedidos falsos, limite de senhas por conta, conferência do GPS, nova análise de loja que muda nome ou endereço, bloqueio de contas, troca de senha e saída de todos os aparelhos. Antes de publicar, confira se há só um proxy na frente da API (`TRUST_PROXY_HOPS=1`).
 
+## Marmita agendada, porções, plano semanal e pedido de empresa (24/12/2026)
+Prontos e testados, sem publicar (D-040 a D-043; migração `0005_marmita_agendada`, só acrescenta). 96 testes automatizados passando e fluxo completo no navegador (loja em 1280 e 375 px, cliente em iPhone 13, colega sem conta). Falta a revisão do Codex. Limites conhecidos: o cliente não recebe aviso para montar o dia do plano; o plano é pago a cada entrega. **Ao juntar com o resumo do dia (PR 9):** ele conta pela data do pedido; decidir se o agendado conta no dia da entrega (`orders.menu_day`). As migrações 0005, 0006 e 0007 vêm de branches diferentes: publique só depois de juntar as três, em ordem, senão o Drizzle pula a mais antiga.
+
 ## Pendências
 - Segurança: confirmar telefone por código e recuperar senha (dependem de serviço de SMS/WhatsApp e de e-mail).
 - Receber os SVGs do logo.

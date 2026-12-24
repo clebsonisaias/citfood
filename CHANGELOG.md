@@ -21,6 +21,12 @@
 - 21/12/2026: revisão de UI (skills de UX): ícones nas categorias e na barra inferior (texto saiu de 11px para 12px, aba ativa marcada), endereço com ícone e seta, busca com rótulo e fonte de 16px (sem zoom no iPhone), estado vazio com ação “Cadastrar meu restaurante”, formulário de entrar com validação ao sair do campo e foco no primeiro erro, tela de sucesso com próximo passo, botão “Voltar”, “Tentar de novo” na página offline e “Em breve” no lugar de “Próxima entrega” nos painéis.
 
 ### Adicionado
+- 24/12/2026: encomendas (migração `0005_marmita_agendada`):
+  - Marmita agendada: o cliente escolhe o dia e a janela de 30 minutos, mesmo com a loja fechada.
+  - Porções por comida no cardápio do dia; ao esgotar, a opção some para o cliente.
+  - Plano semanal de 5 marmitas com desconto, montadas dia a dia e pagas na entrega.
+  - Pedido de empresa: cada pessoa monta a sua por um link e sai tudo num pedido só, com os nomes no recibo.
+  - Aba Encomendas no painel, com o que preparar por dia, por comida e por horário.
 - 24/12/2026: marmita montada pelo cliente com o cardápio do dia: grupos de comida, publicação por dia (com repetição do anterior), limites e exceções por marmita, preço a mais por comida e “Na marmita de hoje” na página da loja (migração `0003_cardapio_do_dia`).
 - 24/12/2026: funções do painel da loja (migração `0002_painel_da_loja`):
   - Horários por dia da semana: a loja abre e fecha sozinha, e o cliente vê quando ela abre.

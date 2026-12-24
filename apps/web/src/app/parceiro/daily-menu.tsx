@@ -141,11 +141,8 @@ export function DailyMenuEditor({ daily, menu, reload }: { daily: DailyMenu; men
                   </label>
                   {selected.has(o.id) && (
                     <input
-                      type="number"
+                      type="text"
                       inputMode="numeric"
-                      min={0}
-                      max={9999}
-                      step={1}
                       aria-label={`Porções de ${o.name}`}
                       placeholder="Porções"
                       value={total}
