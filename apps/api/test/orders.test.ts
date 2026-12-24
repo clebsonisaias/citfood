@@ -1,0 +1,384 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { Redis } from "ioredis";
+import { io as connect } from "socket.io-client";
+import { createDb, rejectUnansweredOrders, relayOutbox, runMigrations } from "@citfood/db";
+import { buildApp } from "../src/app.js";
+import { loadConfig } from "../src/config.js";
+import { createGeocoder, type Geocoder } from "../src/services/geocoder.js";
+
+const DATABASE_URL = process.env.DATABASE_URL;
+const REDIS_URL = process.env.REDIS_URL;
+const ORIGIN = "http://localhost:3000";
+
+const STORE_POINT = { lat: -2.53, lng: -44.3 };
+const NEAR = { lat: -2.54, lng: -44.3 }; // ~1,1 km em linha reta, ~1,45 km com o fator de rota
+const FAR = { lat: -2.7, lng: -44.3 };
+
+const geocoder: Geocoder = {
+  lookupCep: async (cep) =>
+    cep === "65000000" ? { street: "Rua A", neighborhood: "Centro", city: "São Luís", state: "MA" } : null,
+  locate: async (a) => (a.street === "Rua Inexistente" ? null : NEAR),
+};
+
+const address = (over: object = {}) => ({
+  street: "Rua das Flores",
+  number: "10",
+  neighborhood: "Centro",
+  city: "São Luís",
+  state: "ma",
+  zip: "65000-000",
+  ...over,
+});
+const storeInput = (over: object = {}) => ({
+  name: "Açaí do Zé",
+  category: "Açaí",
+  phone: "(98) 99123-4567",
+  document: "11.222.333/0001-81",
+  address: address({ coords: STORE_POINT }),
+  minOrder: 1000,
+  etaMinutes: 45,
+  feeBaseKm: 1,
+  feeBase: 500,
+  feePerKm: 200,
+  maxKm: 8,
+  ...over,
+});
+
+describe.skipIf(!DATABASE_URL || !REDIS_URL)("catálogo e pedidos", () => {
+  const conn = createDb(DATABASE_URL ?? "postgres://invalid", { max: 10 });
+  const redis = new Redis(REDIS_URL ?? "redis://invalid", { lazyConnect: true });
+  let app: Awaited<ReturnType<typeof buildApp>>;
+
+  beforeAll(async () => {
+    await runMigrations(DATABASE_URL!);
+    await redis.connect();
+    const config = loadConfig({ NODE_ENV: "test", DATABASE_URL, REDIS_URL, WEB_ORIGIN: ORIGIN });
+    app = await buildApp({ config, db: conn.db, sql: conn.sql, redis, geocoder });
+    await app.listen({ port: 0, host: "127.0.0.1" });
+  });
+  beforeEach(async () => {
+    await conn.sql`truncate users, stores, orders, outbox cascade`;
+    const keys = await redis.keys("cf-*");
+    if (keys.length) await redis.del(...keys);
+  });
+  afterAll(async () => {
+    await app?.close();
+    await conn.close();
+    redis.disconnect();
+  });
+
+  type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  const as = (cookie: string) => async (method: Method, url: string, payload?: object) => {
+    const res = await app.inject({ method, url, headers: { origin: ORIGIN, cookie }, payload });
+    return { status: res.statusCode, body: res.body ? res.json() : null };
+  };
+  async function signUp(name: string, role?: string) {
+    const email = `${name.toLowerCase()}@exemplo.com`;
+    const res = await app.inject({
+      method: "POST",
+      url: "/auth/register",
+      headers: { origin: ORIGIN },
+      payload: { name, email, password: "senha-muito-segura" },
+    });
+    const id = res.json().user.id as string;
+    if (role) await conn.sql`insert into user_roles (user_id, role) values (${id}, ${role})`;
+    const cookie = `cf_session=${res.cookies[0]!.value}`;
+    return { id, cookie, call: as(cookie) };
+  }
+
+  /** Loja aprovada e aberta com um açaí de R$ 15,00 (500 ml custa mais R$ 6,00). */
+  async function openStore() {
+    const admin = await signUp("Admin", "admin");
+    const owner = await signUp("Dono");
+    const store = (await owner.call("POST", "/merchant/store", storeInput())).body.store;
+    const { category } = (await owner.call("POST", "/merchant/categories", { name: "Açaís" })).body;
+    const productInput = {
+      categoryId: category.id,
+      name: "Açaí",
+      price: 1500,
+      optionGroups: [
+        { name: "Tamanho", min: 1, max: 1, options: [{ name: "300 ml", price: 0 }, { name: "500 ml", price: 600 }] },
+      ],
+    };
+    const productId = (await owner.call("POST", "/merchant/products", productInput)).body.product.id as string;
+    expect((await admin.call("PATCH", `/admin/stores/${store.id}`, { status: "active", commissionBps: 1000 })).status).toBe(200);
+    expect((await owner.call("POST", "/merchant/store/open", { open: true })).body).toEqual({ isOpen: true });
+    const menu = (await owner.call("GET", `/stores/${store.slug}`)).body.menu;
+    const group = menu[0].products[0].optionGroups[0];
+    return { admin, owner, store, productId, productInput, group, big: group.options[1].id as string };
+  }
+  async function customerWithAddress(name = "Ana", over: object = {}) {
+    const customer = await signUp(name);
+    const res = await customer.call("POST", "/me/addresses", address(over));
+    expect(res.status).toBe(201);
+    return { ...customer, addressId: res.body.address.id as string };
+  }
+  type Shop = Awaited<ReturnType<typeof openStore>>;
+  // 2 × (15,00 + 6,00) = 42,00 + taxa (5,00 + 1 km extra × 2,00) = 49,00
+  const orderInput = (shop: Shop, addressId: string, over: object = {}) => ({
+    storeId: shop.store.id,
+    addressId,
+    items: [{ productId: shop.productId, quantity: 2, optionIds: [shop.big] }],
+    phone: "98988887777",
+    changeFor: 5000,
+    expectedTotal: 4900,
+    idempotencyKey: randomUUID(),
+    ...over,
+  });
+
+  it("fluxo completo: pedido em dinheiro da sacola até a entrega", async () => {
+    const shop = await openStore();
+    const ana = await customerWithAddress();
+    const input = orderInput(shop, ana.addressId);
+
+    const quote = await ana.call("POST", "/orders/quote", input);
+    expect(quote.body).toMatchObject({ subtotal: 4200, deliveryFee: 700, total: 4900 });
+
+    const created = await ana.call("POST", "/orders", input);
+    expect(created.status).toBe(201);
+    expect(created.body.order).toMatchObject({ number: 1, status: "PLACED" });
+    const id = created.body.order.id as string;
+
+    const board = (await shop.owner.call("GET", "/merchant/orders")).body.orders;
+    expect(board).toHaveLength(1);
+    expect(board[0]).toMatchObject({ customerPhone: "98988887777", changeFor: 5000, total: 4900 });
+    expect(board[0].items[0]).toMatchObject({ name: "Açaí", quantity: 2, options: [{ name: "500 ml", price: 600 }] });
+
+    for (const to of ["ACCEPTED", "PREPARING", "READY", "PICKED_UP", "DELIVERED"]) {
+      expect((await shop.owner.call("POST", `/merchant/orders/${id}/status`, { to })).body).toEqual({ status: to });
+    }
+    const seen = (await ana.call("GET", `/orders/${id}`)).body.order;
+    expect(seen.status).toBe("DELIVERED");
+    expect(seen.events.map((e: { to: string }) => e.to)).toEqual([
+      "PLACED", "ACCEPTED", "PREPARING", "READY", "PICKED_UP", "DELIVERED",
+    ]);
+    expect(seen).not.toHaveProperty("commissionBps");
+    const [row] = await conn.sql`select commission_bps, payment_method from orders`;
+    expect(row).toMatchObject({ commission_bps: 1000, payment_method: "cash" });
+  });
+
+  it("não cria o pedido se o total mudou, o troco é menor ou o mínimo não foi atingido", async () => {
+    const shop = await openStore();
+    const ana = await customerWithAddress();
+    const changed = await ana.call("POST", "/orders", orderInput(shop, ana.addressId, { expectedTotal: 1 }));
+    expect(changed).toMatchObject({ status: 409, body: { error: "PRICE_CHANGED", quote: { total: 4900 } } });
+    const change = await ana.call("POST", "/orders", orderInput(shop, ana.addressId, { changeFor: 4899 }));
+    expect(change).toMatchObject({ status: 400, body: { error: "CHANGE_TOO_LOW" } });
+    await conn.sql`update stores set min_order = 5000`;
+    const min = await ana.call("POST", "/orders", orderInput(shop, ana.addressId));
+    expect(min).toMatchObject({ status: 409, body: { error: "BELOW_MINIMUM" } });
+    expect(await conn.sql`select 1 from orders`).toHaveLength(0);
+  });
+
+  it("recusa loja fechada, fora da área, item esgotado e opção obrigatória faltando", async () => {
+    const shop = await openStore();
+    const ana = await customerWithAddress();
+    const longe = await customerWithAddress("Longe", { coords: FAR });
+    const error = async (who: typeof ana, over: object = {}) =>
+      (await who.call("POST", "/orders", orderInput(shop, who.addressId, over))).body.error;
+
+    expect(await error(longe)).toBe("OUT_OF_RANGE");
+    expect(await error(ana, { items: [{ productId: shop.productId, quantity: 1, optionIds: [] }] })).toBe("OPTIONS_INVALID");
+    await shop.owner.call("POST", `/merchant/products/${shop.productId}/available`, { available: false });
+    expect(await error(ana)).toBe("PRODUCT_UNAVAILABLE");
+    await shop.owner.call("POST", "/merchant/store/open", { open: false });
+    expect(await error(ana)).toBe("STORE_CLOSED");
+  });
+
+  it("reenviar o mesmo pedido, mesmo ao mesmo tempo, cria só um", async () => {
+    const shop = await openStore();
+    const ana = await customerWithAddress();
+    const input = orderInput(shop, ana.addressId);
+    const all = await Promise.all(Array.from({ length: 5 }, () => ana.call("POST", "/orders", input)));
+    expect(all.map((r) => r.status).sort()).toEqual([200, 200, 200, 200, 201]);
+    expect(new Set(all.map((r) => r.body.order.id)).size).toBe(1);
+    expect(await conn.sql`select 1 from outbox`).toHaveLength(1);
+  });
+
+  it("numera em sequência com pedidos simultâneos e limita pedidos abertos por cliente", async () => {
+    const shop = await openStore();
+    const ana = await customerWithAddress();
+    const res = await Promise.all(
+      Array.from({ length: 5 }, () => ana.call("POST", "/orders", orderInput(shop, ana.addressId))),
+    );
+    const ok = res.filter((r) => r.status === 201);
+    expect(ok.map((r) => r.body.order.number).sort()).toEqual([1, 2, 3]);
+    expect(res.filter((r) => r.body.error === "TOO_MANY_OPEN_ORDERS")).toHaveLength(2);
+  });
+
+  it("isola pedidos, endereços e cardápios de outras pessoas", async () => {
+    const shop = await openStore();
+    const ana = await customerWithAddress();
+    const bia = await customerWithAddress("Bia");
+    const id = (await ana.call("POST", "/orders", orderInput(shop, ana.addressId))).body.order.id;
+
+    expect((await bia.call("GET", `/orders/${id}`)).status).toBe(404);
+    expect((await bia.call("POST", `/orders/${id}/cancel`)).status).toBe(404);
+    expect((await bia.call("POST", "/orders", orderInput(shop, ana.addressId))).body.error).toBe("ADDRESS_NOT_FOUND");
+    expect((await bia.call("GET", "/merchant/orders")).status).toBe(403);
+    expect((await bia.call("GET", "/admin/orders")).status).toBe(403);
+    expect((await as("")("GET", "/orders")).status).toBe(401);
+    await bia.call("DELETE", `/me/addresses/${ana.addressId}`);
+    expect((await ana.call("GET", "/me/addresses")).body.addresses).toHaveLength(1);
+
+    // Outro parceiro aprovado não alcança o pedido nem o cardápio desta loja.
+    const rival = await signUp("Rival", "merchant");
+    await rival.call("POST", "/merchant/store", storeInput());
+    expect((await rival.call("POST", `/merchant/orders/${id}/status`, { to: "ACCEPTED" })).status).toBe(404);
+    expect((await rival.call("PUT", `/merchant/products/${shop.productId}`, shop.productInput)).status).toBe(404);
+    expect((await rival.call("DELETE", `/merchant/categories/${shop.productInput.categoryId}`)).status).toBe(404);
+  });
+
+  it("cliente cancela só antes do aceite; loja precisa de motivo para recusar; admin cancela depois", async () => {
+    const shop = await openStore();
+    const ana = await customerWithAddress();
+    const place = async () => (await ana.call("POST", "/orders", orderInput(shop, ana.addressId))).body.order.id as string;
+
+    const a = await place();
+    expect((await ana.call("POST", `/orders/${a}/cancel`)).body).toEqual({ status: "CANCELLED" });
+    const b = await place();
+    expect((await shop.owner.call("POST", `/merchant/orders/${b}/status`, { to: "REJECTED" })).body.error).toBe("REASON_REQUIRED");
+    expect((await shop.owner.call("POST", `/merchant/orders/${b}/status`, { to: "DELIVERED" })).status).toBe(409);
+    await shop.owner.call("POST", `/merchant/orders/${b}/status`, { to: "REJECTED", reason: "Sem entregador" });
+    expect((await ana.call("GET", `/orders/${b}`)).body.order.cancelReason).toBe("Sem entregador");
+    const c = await place();
+    await shop.owner.call("POST", `/merchant/orders/${c}/status`, { to: "ACCEPTED" });
+    expect((await ana.call("POST", `/orders/${c}/cancel`)).body).toEqual({ error: "INVALID_TRANSITION", status: "ACCEPTED" });
+    expect((await shop.admin.call("POST", `/admin/orders/${c}/cancel`, { reason: "Loja desistiu" })).body).toEqual({ status: "CANCELLED" });
+  });
+
+  it("pedido sem resposta em 8 minutos é recusado e fecha a loja", async () => {
+    const shop = await openStore();
+    const ana = await customerWithAddress();
+    const id = (await ana.call("POST", "/orders", orderInput(shop, ana.addressId))).body.order.id;
+    expect(await rejectUnansweredOrders(conn.db, new Date(Date.now() + 7 * 60_000))).toBe(0);
+    expect(await rejectUnansweredOrders(conn.db, new Date(Date.now() + 9 * 60_000))).toBe(1);
+    expect((await ana.call("GET", `/orders/${id}`)).body.order.status).toBe("REJECTED");
+    expect((await shop.owner.call("GET", "/merchant/orders")).body.isOpen).toBe(false);
+  });
+
+  it("loja só aparece e abre depois da aprovação; bloquear fecha e esconde", async () => {
+    const owner = await signUp("Dono");
+    const { store } = (await owner.call("POST", "/merchant/store", storeInput())).body;
+    expect(store).toMatchObject({ slug: "acai-do-ze", status: "pending", isOpen: false });
+    expect((await owner.call("POST", "/merchant/store", storeInput())).body.error).toBe("STORE_EXISTS");
+    expect((await owner.call("GET", "/stores")).body.stores).toEqual([]);
+    expect((await owner.call("GET", "/stores/acai-do-ze")).status).toBe(404);
+    expect((await owner.call("POST", "/merchant/store/open", { open: true })).status).toBe(403);
+    expect((await owner.call("PATCH", `/admin/stores/${store.id}`, { status: "active" })).status).toBe(403);
+
+    const admin = await signUp("Admin", "admin");
+    await admin.call("PATCH", `/admin/stores/${store.id}`, { status: "active" });
+    expect((await owner.call("POST", "/merchant/store/open", { open: true })).body.error).toBe("EMPTY_MENU");
+    expect((await owner.call("PUT", "/merchant/store", storeInput({ document: "529.982.247-25" }))).body.error).toBe("DOCUMENT_LOCKED");
+
+    const pub = (await as("")("GET", "/stores")).body.stores[0];
+    for (const secret of ["document", "ownerId", "commissionBps", "lat"]) expect(pub).not.toHaveProperty(secret);
+    await conn.sql`update stores set is_open = true`;
+    await admin.call("PATCH", `/admin/stores/${store.id}`, { status: "blocked" });
+    expect((await as("")("GET", "/stores")).body.stores).toEqual([]);
+    expect((await conn.sql`select is_open from stores`)[0]?.is_open).toBe(false);
+  });
+
+  it("editar o item mantém os ids das opções e apagar não altera pedidos antigos", async () => {
+    const shop = await openStore();
+    const ana = await customerWithAddress();
+    const id = (await ana.call("POST", "/orders", orderInput(shop, ana.addressId))).body.order.id;
+    const g = shop.group;
+    await shop.owner.call("PUT", `/merchant/products/${shop.productId}`, {
+      ...shop.productInput,
+      price: 1800,
+      optionGroups: [{ ...g, options: [...g.options, { id: randomUUID(), name: "700 ml", price: 1000 }] }],
+    });
+    const now = (await as("")("GET", "/stores/acai-do-ze")).body.menu[0].products[0];
+    expect(now.price).toBe(1800);
+    expect(now.optionGroups[0].options.slice(0, 2)).toEqual(g.options);
+    expect((await shop.owner.call("DELETE", `/merchant/products/${shop.productId}`)).status).toBe(204);
+    expect((await ana.call("GET", `/orders/${id}`)).body.order.items[0]).toMatchObject({ name: "Açaí", unitPrice: 2100 });
+  });
+
+  it("endereço: usa o localizador, avisa quando não acha e calcula a taxa na lista", async () => {
+    const shop = await openStore();
+    const ana = await customerWithAddress();
+    const miss = await ana.call("POST", "/me/addresses", address({ street: "Rua Inexistente" }));
+    expect(miss).toMatchObject({ status: 422, body: { error: "ADDRESS_NOT_FOUND" } });
+    const [s] = (await ana.call("GET", `/stores?addressId=${ana.addressId}`)).body.stores;
+    expect(s.delivery).toMatchObject({ available: true, fee: 700 });
+    expect((await ana.call("GET", "/geo/cep/65000000")).body.city).toBe("São Luís");
+    expect((await ana.call("GET", "/geo/cep/99999999")).status).toBe(404);
+    expect(shop.store).not.toHaveProperty("lat");
+  });
+
+  it("avisa a loja e o cliente em tempo real, e só eles", async () => {
+    const { Emitter } = await import("@socket.io/redis-emitter");
+    const shop = await openStore();
+    const ana = await customerWithAddress();
+    const bia = await customerWithAddress("Bia");
+    const { port } = app.server.address() as { port: number };
+    const open = (cookie: string, origin = ORIGIN) =>
+      connect(`http://127.0.0.1:${port}`, { transports: ["websocket"], reconnection: false, extraHeaders: { cookie, origin } });
+    const ready = (s: ReturnType<typeof open>) =>
+      new Promise<string>((r) => s.on("connect", () => r("ok")).on("connect_error", (e) => r(e.message)));
+
+    const sockets = [shop.owner, ana, bia].map((u) => open(u.cookie));
+    const got: string[][] = [[], [], []];
+    sockets.forEach((s, i) => s.on("order", (e: { status: string }) => got[i]!.push(e.status)));
+    const anon = open("");
+    const foreign = open(ana.cookie, "https://malicioso.example");
+    try {
+      const [a, b, c, noCookie, otherSite] = await Promise.all([...sockets, anon, foreign].map(ready));
+      expect([a, b, c]).toEqual(["ok", "ok", "ok"]);
+      expect(noCookie).toBe("UNAUTHENTICATED");
+      expect(otherSite).not.toBe("ok");
+
+      await ana.call("POST", "/orders", orderInput(shop, ana.addressId));
+      const emitter = new Emitter(redis);
+      const sent = await relayOutbox(conn.db, (_t, payload) => {
+        const e = JSON.parse(payload);
+        emitter.to([`store:${e.storeId}`, `user:${e.customerId}`]).emit("order", { status: e.status });
+      });
+      expect(sent).toBe(1);
+      await expect.poll(() => got).toEqual([["PLACED"], ["PLACED"], []]);
+      expect(await relayOutbox(conn.db, () => {})).toBe(0);
+    } finally {
+      [...sockets, anon, foreign].forEach((s) => s.close());
+    }
+  });
+
+  it("outbox: se a publicação falhar, o evento continua pendente", async () => {
+    const shop = await openStore();
+    const ana = await customerWithAddress();
+    await ana.call("POST", "/orders", orderInput(shop, ana.addressId));
+    await expect(relayOutbox(conn.db, () => { throw new Error("redis fora"); })).rejects.toThrow("redis fora");
+    expect(await relayOutbox(conn.db, () => {})).toBe(1);
+  });
+
+  it("localizador real: monta a consulta, guarda em cache e ignora resultado só de cidade", async () => {
+    const { createServer } = await import("node:http");
+    const seen: { url: string; ua: string | undefined }[] = [];
+    let rank = 30;
+    const fake = createServer((req, res) => {
+      seen.push({ url: req.url!, ua: req.headers["user-agent"] });
+      res.setHeader("content-type", "application/json");
+      if (req.url!.startsWith("/ws/")) return res.end(JSON.stringify({ erro: "true" }));
+      res.end(JSON.stringify([{ lat: "-2.5", lon: "-44.2", place_rank: rank }]));
+    });
+    await new Promise<void>((r) => fake.listen(0, "127.0.0.1", r));
+    try {
+      const base = `http://127.0.0.1:${(fake.address() as { port: number }).port}`;
+      const geo = createGeocoder({ redis, nominatimUrl: base, viaCepUrl: base, userAgent: "CITfood/teste" });
+      const place = { street: "Rua B", number: "5", city: "São Luís", state: "MA" };
+      expect(await geo.locate(place)).toEqual({ lat: -2.5, lng: -44.2 });
+      expect(await geo.locate(place)).toEqual({ lat: -2.5, lng: -44.2 });
+      expect(seen).toHaveLength(1);
+      expect(seen[0]!.ua).toBe("CITfood/teste");
+      expect(new URL(seen[0]!.url, base).searchParams.get("street")).toBe("5 Rua B");
+      rank = 16;
+      expect(await geo.locate({ ...place, street: "Rua C" })).toBeNull();
+      expect(await geo.lookupCep("00000000")).toBeNull();
+    } finally {
+      fake.close();
+    }
+  });
+});

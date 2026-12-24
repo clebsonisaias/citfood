@@ -15,7 +15,7 @@ describe.skipIf(!url)("migrações", () => {
         ST_GeogFromText('POINT(-46.6339 -23.5503)'), ST_GeogFromText('POINT(-46.6559 -23.5614)'))) as m`;
       expect(Number(d?.m)).toBeGreaterThan(2400);
       const tables = await sql`select tablename from pg_tables where schemaname='public' order by 1`;
-      expect(tables.map((t) => t.tablename)).toEqual(expect.arrayContaining(["users", "user_roles", "sessions", "outbox"]));
+      expect(tables.map((t) => t.tablename)).toEqual(expect.arrayContaining(["users", "user_roles", "sessions", "outbox", "stores", "products", "orders"]));
     } finally {
       await close();
     }

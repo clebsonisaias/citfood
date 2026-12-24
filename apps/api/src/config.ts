@@ -10,6 +10,9 @@ const envSchema = z.object({
     .min(1)
     .transform((s) => s.split(",").map((o) => o.trim()).filter(Boolean)),
   COOKIE_DOMAIN: z.string().optional(),
+  /** Trocáveis sem mexer no código (exigência do Nominatim público). */
+  NOMINATIM_URL: z.url().default("https://nominatim.openstreetmap.org"),
+  VIACEP_URL: z.url().default("https://viacep.com.br"),
   SESSION_TTL_DAYS: z.coerce.number().int().positive().default(30),
 });
 

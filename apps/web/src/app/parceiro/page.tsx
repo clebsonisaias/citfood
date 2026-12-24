@@ -1,14 +1,8 @@
 import type { Metadata } from "next";
-import { RoleShell } from "@/components/role-shell";
+import { MerchantClient } from "./merchant-client";
 
-export const metadata: Metadata = { title: "Portal do parceiro" };
+export const metadata: Metadata = { title: "Portal do parceiro", robots: { index: false } };
 
 export default function ParceiroPage() {
-  return (
-    <RoleShell
-      title="Portal do parceiro"
-      subtitle="Quadro de pedidos, cardápio, horários, área de entrega e repasses do seu restaurante."
-      next="cadastro do restaurante e do cardápio"
-    />
-  );
+  return <MerchantClient />;
 }

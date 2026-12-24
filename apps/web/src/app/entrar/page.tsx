@@ -6,7 +6,11 @@ import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: "Entrar" };
 
-export default function EntrarPage() {
+/** Só aceita caminhos deste site, para o link de entrar não levar a outro lugar. */
+const internalPath = (v: unknown) => (typeof v === "string" && /^\/(?![/\\])[^\s\\]*$/.test(v) ? v : null);
+
+export default async function EntrarPage({ searchParams }: { searchParams: Promise<{ next?: string | string[] }> }) {
+  const next = internalPath((await searchParams).next);
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-8 bg-white px-6 py-10">
       <div className="flex items-center justify-between">
@@ -22,7 +26,7 @@ export default function EntrarPage() {
         <h1 className="text-2xl font-semibold">Entrar ou criar conta</h1>
         <p className="mt-1 text-sm text-muted">Use seu e-mail para pedir, acompanhar entregas e salvar endereços.</p>
       </div>
-      <LoginForm />
+      <LoginForm next={next} />
     </main>
   );
 }

@@ -1,9 +1,10 @@
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
-import { createDb } from "@citfood/db";
+import { Emitter } from "@socket.io/redis-emitter";
+import { ORDER_TOPIC, createDb, rejectUnansweredOrders, relayOutbox, type OrderEventPayload } from "@citfood/db";
 
-// Esqueleto do worker. Nas próximas entregas: publicar outbox → Socket.IO/Web Push,
-// expirar pedidos não pagos, ofertar corridas e conciliar pagamentos.
+// Publica a outbox no tempo real e recusa pedidos sem resposta da loja.
+// Nas próximas entregas: Web Push, ofertar corridas e conciliar pagamentos.
 const { DATABASE_URL, REDIS_URL } = process.env;
 if (!DATABASE_URL || !REDIS_URL) {
   console.error("DATABASE_URL e REDIS_URL são obrigatórias");
@@ -11,7 +12,7 @@ if (!DATABASE_URL || !REDIS_URL) {
 }
 
 const connection = new Redis(REDIS_URL, { maxRetriesPerRequest: null });
-const { sql, close } = createDb(DATABASE_URL, { max: 2 });
+const { db, sql, close } = createDb(DATABASE_URL, { max: 2 });
 
 const QUEUE = "citfood-maintenance";
 const queue = new Queue(QUEUE, { connection });
@@ -26,12 +27,43 @@ const worker = new Worker(
     }
     throw new Error(`Job desconhecido: ${job.name}`);
   },
-  { connection },
+  { connection, removeOnComplete: { count: 100 }, removeOnFail: { count: 500 } },
 );
 worker.on("failed", (job, err) => console.error(`[worker] ${job?.name} falhou:`, err.message));
+
+const emitter = new Emitter(connection);
+const publish = (topic: string, payload: string) => {
+  if (topic !== ORDER_TOPIC) return console.warn(`[worker] tópico sem destino: ${topic}`);
+  const e = JSON.parse(payload) as OrderEventPayload;
+  emitter.to([`store:${e.storeId}`, `user:${e.customerId}`]).emit("order", { orderId: e.orderId, status: e.status });
+};
+
+/**
+ * Laços próprios em vez de fila: dependem só do banco, então continuam se o Redis perder os agendamentos,
+ * e o aviso de pedido novo sai em cerca de um segundo.
+ */
+let stopping = false;
+async function loop(name: string, waitMs: number, run: () => Promise<number>) {
+  while (!stopping) {
+    let handled = 0;
+    try {
+      handled = await run();
+    } catch (err) {
+      console.error(`[worker] ${name} falhou:`, (err as Error).message);
+    }
+    if (handled) continue;
+    for (let waited = 0; waited < waitMs && !stopping; waited += 500) await new Promise((r) => setTimeout(r, 500));
+  }
+}
+const loops = Promise.all([
+  loop("outbox", 1_000, () => relayOutbox(db, publish)),
+  loop("recusa por falta de resposta", 15_000, () => rejectUnansweredOrders(db)),
+]);
 console.log("[worker] pronto");
 
 const shutdown = async () => {
+  stopping = true;
+  await loops;
   await worker.close();
   await queue.close();
   await close();

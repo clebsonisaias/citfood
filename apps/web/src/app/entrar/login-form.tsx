@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
-
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+import { API } from "@/lib/api";
 
 type Mode = "login" | "register";
 type Field = "name" | "email" | "password";
@@ -28,7 +28,9 @@ function validate(field: Field, value: string, mode: Mode): string | undefined {
   return undefined;
 }
 
-export function LoginForm() {
+/** `next`: caminho interno para onde voltar depois de entrar (já validado na página). */
+export function LoginForm({ next }: { next: string | null }) {
+  const router = useRouter();
   const [mode, setMode] = useState<Mode>("login");
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -39,8 +41,9 @@ export function LoginForm() {
 
   function onBlur(e: React.FocusEvent<HTMLInputElement>) {
     const f = e.currentTarget.name as Field;
-    if (!e.currentTarget.value) return; // campo intocado não mostra erro no blur
-    setFieldErrors((prev) => ({ ...prev, [f]: validate(f, e.currentTarget.value, mode) }));
+    const { value } = e.currentTarget; // o React zera currentTarget antes de rodar o atualizador abaixo
+    if (!value) return; // campo intocado não mostra erro no blur
+    setFieldErrors((prev) => ({ ...prev, [f]: validate(f, value, mode) }));
   }
 
   function onInput(e: React.FormEvent<HTMLInputElement>) {
@@ -79,7 +82,8 @@ export function LoginForm() {
         setError(ERRORS[body.error as string] ?? "Não foi possível continuar agora. Tente de novo em instantes.");
         return;
       }
-      setDone(body.user.name);
+      if (next) router.replace(next);
+      else setDone(body.user.name);
     } catch {
       setError("Sem conexão com o servidor. Verifique a internet e tente de novo.");
     } finally {

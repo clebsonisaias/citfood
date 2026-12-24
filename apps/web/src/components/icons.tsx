@@ -33,6 +33,21 @@ export const IconChevronDown = (p: P) => (
 export const IconArrowLeft = (p: P) => (
   <svg {...base} {...p}><path d="M19 12H5M12 19l-7-7 7-7" /></svg>
 );
+export const IconClose = (p: P) => (
+  <svg {...base} {...p}><path d="M6 6l12 12M18 6 6 18" /></svg>
+);
+export const IconPlus = (p: P) => (
+  <svg {...base} {...p}><path d="M12 5v14M5 12h14" /></svg>
+);
+export const IconMinus = (p: P) => (
+  <svg {...base} {...p}><path d="M5 12h14" /></svg>
+);
+export const IconBell = (p: P) => (
+  <svg {...base} {...p}><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 8H4c0-1 2-2 2-8z" /><path d="M10 21h4" /></svg>
+);
+export const IconCheck = (p: P) => (
+  <svg {...base} {...p}><path d="m5 12 5 5 9-10" /></svg>
+);
 
 /* Categorias */
 export const IconBurger = (p: P) => (
