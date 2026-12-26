@@ -73,6 +73,7 @@ Dinheiro sempre em **centavos (int)**. Datas em UTC (`timestamptz`), exibidas em
 - **loyalty_cards** (loja, cliente, pedidos contados) · **loyalty_rewards** (valor, pedido que gerou, pedido que usou; D-051)
 - **menu_alerts** (aceite do cardápio no WhatsApp por loja, com data de entrada e saída) · **menu_alert_sends** (um envio por pessoa, loja e dia; D-053)
 - **dining_settings** · **dining_staff** (waiter | cashier) · **dining_spots** (mesa ou comanda, token do QR) · **tabs** → **tab_rounds** → **tab_items** · **tab_payments** · **dining_calls** · **dining_buttons** (salão; D-070 a D-073)
+- **gigs** → **gig_applications** (vagas de diária; D-080 a D-082)
 - **push_subscriptions** · **outbox** (tópico, payload, publicado_em) · **audit_log** (ações de admin)
 
 ### Máquina de estados do pedido

@@ -8,6 +8,7 @@ import { DailyMenuEditor } from "./daily-menu";
 import { CustomersTab } from "./customers-tab";
 import { DiningTab } from "./dining-tab";
 import { DaySummaryView } from "./day-summary";
+import { GigsTab } from "./gigs-tab";
 import { HoursForm } from "./hours-form";
 import { MenuEditor } from "./menu-editor";
 import { NeighborhoodsForm } from "./neighborhoods-form";
@@ -35,7 +36,7 @@ export function MerchantClient() {
 function Dashboard({ isMerchant }: { isMerchant: boolean }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [tab, setTab] = useState<"orders" | "agenda" | "dining" | "summary" | "menu" | "daily" | "hours" | "customers" | "store" | "share" | null>(null);
+  const [tab, setTab] = useState<"orders" | "agenda" | "dining" | "summary" | "menu" | "daily" | "hours" | "customers" | "store" | "share" | "gigs" | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -100,6 +101,7 @@ function Dashboard({ isMerchant }: { isMerchant: boolean }) {
           { id: "customers", label: "Fidelidade e WhatsApp" },
           { id: "store", label: "Dados e entrega" },
           { id: "share", label: "Divulgar" },
+          ...(isMerchant ? [{ id: "gigs" as const, label: "Vagas de diária" }] : []),
         ]}
       />
       {/* O quadro continua montado nas outras abas para o alerta de pedido novo não parar. */}
@@ -117,6 +119,7 @@ function Dashboard({ isMerchant }: { isMerchant: boolean }) {
       {current === "dining" && <DiningTab store={store} onSaved={load} />}
       {current === "summary" && <DaySummaryView />}
       {current === "share" && <ShareStore store={store} />}
+      {current === "gigs" && <GigsTab store={store} />}
       {current === "menu" && <MenuEditor menu={menu} mealGroups={daily.groups} reload={load} />}
       {current === "daily" && <DailyMenuEditor daily={daily} menu={menu} reload={load} />}
       {current === "hours" && <HoursForm store={store} onSaved={load} />}

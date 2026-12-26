@@ -26,6 +26,7 @@ import { summaryRoutes } from "./routes/summary.js";
 import { diningRoutes } from "./routes/dining.js";
 import { diningSetupRoutes } from "./routes/dining-setup.js";
 import { callRoutes } from "./routes/calls.js";
+import { gigRoutes } from "./routes/gigs.js";
 import { healthRoutes } from "./routes/health.js";
 import { authRoutes } from "./routes/auth.js";
 
@@ -99,6 +100,7 @@ export async function buildApp(deps: AppDeps) {
   await app.register(diningSetupRoutes, { db: deps.db });
   await app.register(diningRoutes, { db: deps.db });
   await app.register(callRoutes, { db: deps.db });
+  await app.register(gigRoutes, { db: deps.db });
   await app.register(adminRoutes, { db: deps.db });
   await app.register(realtimePlugin, { db: deps.db, redis: deps.redis, webOrigins: config.WEB_ORIGIN });
 
