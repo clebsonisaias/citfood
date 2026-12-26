@@ -1,7 +1,10 @@
 "use client";
 import type {
   AddressSnapshot,
+  CallKind,
   DeliveryQuote,
+  DiningMethod,
+  DiningRole,
   LateLimits,
   LoyaltyProgram,
   MealGroup,
@@ -13,9 +16,13 @@ import type {
   Portions,
   PricedLine,
   PublicUser,
+  RoundStatus,
   Scheduling,
   Shift,
+  SpotKind,
+  StaffRole,
   StoreStatus,
+  TabTotals,
 } from "@citfood/shared";
 import { formatBRL } from "@citfood/shared";
 
@@ -101,6 +108,20 @@ const MESSAGES: Record<string, string> = {
   TOO_MANY_GROUPS: "Você já tem 3 pedidos de empresa abertos. Envie ou cancele um deles.",
   WHATSAPP_UNAVAILABLE: "O envio pelo WhatsApp não está ligado no momento.",
   NO_DELIVERED_ORDER: "O aviso fica disponível depois do primeiro pedido entregue por este restaurante.",
+  DINING_OFF: "O atendimento no salão está desligado neste restaurante.",
+  TABS_OPEN: "Ainda há comandas abertas. Encerre todas antes de desligar o salão.",
+  TAB_CLOSED: "Esta comanda já foi encerrada.",
+  TAB_OVERPAID: "O cliente pagou mais do que a conta. Estorne o pagamento e receba de novo o valor certo.",
+  SPOT_BUSY: "Já existe uma comanda aberta nessa mesa ou número. Escolha outra ou encerre a que está aberta.",
+  SPOT_GONE: "A mesa desta comanda foi apagada, então ela não pode ser reaberta.",
+  SPOT_EXISTS: "Esses números já estão cadastrados.",
+  SPOT_LIMIT: "O salão chegou ao limite de 400 mesas e comandas.",
+  SPOT_NOT_FOUND: "Este código não vale mais. Chame o garçom e avise.",
+  STAFF_LIMIT: "A equipe chegou ao limite de 60 pessoas.",
+  INVITE_INVALID: "Este convite já foi usado ou venceu. Peça outro ao restaurante.",
+  INVITE_OWN_STORE: "Este restaurante é seu: você já tem acesso ao salão. Envie o convite para a pessoa da equipe.",
+  METHOD_NOT_ALLOWED: "Neste restaurante, essa forma de pagamento é recebida no caixa.",
+  CASHIER_ONLY: "Só o caixa ou o dono pode fazer isso. Peça ajuda no caixa.",
   INVALID_TRANSITION: "Este pedido já mudou de situação. Atualizamos a tela.",
   FST_ERR_RATE_LIMIT: "Muitas tentativas seguidas. Espere um minuto e tente de novo.",
 };
@@ -112,6 +133,8 @@ export function errorMessage(e: unknown): string {
       const n = Number(e.details.left);
       return `${n === 1 ? "Resta só 1 porção" : `Restam só ${n} porções`} de ${String(e.details.name)}. Diminua a quantidade ou troque a escolha.`;
     }
+    if (e.code === "PAYMENT_OVER") return `Falta só ${formatBRL(Number(e.details.balance))} nesta comanda. Confira o valor.`;
+    if (e.code === "TAB_UNPAID") return `Ainda faltam ${formatBRL(Number(e.details.balance))} para encerrar.`;
     if (e.code === "VALIDATION") {
       const issues = e.details.issues as { message?: string }[] | undefined;
       return issues?.[0]?.message ? `Confira os campos: ${issues[0].message}.` : "Confira os campos e tente de novo.";
@@ -323,3 +346,83 @@ export interface OwnStore extends AddressSnapshot {
   updatedAt: string;
 }
 export type { MenuOption, OptionGroup, PublicUser };
+
+/** Salão */
+export interface Spot {
+  id: string;
+  kind: SpotKind;
+  name: string;
+}
+export interface FloorTab {
+  id: string;
+  spotId: string | null;
+  note: string | null;
+  createdAt: string;
+  billRequestedAt: string | null;
+  total: number;
+  balance: number;
+  inKitchen: number;
+  ready: number;
+}
+export interface OpenCall {
+  id: string;
+  spotId: string;
+  kind: CallKind;
+  presses: number;
+  createdAt: string;
+}
+export interface Floor {
+  store: { id: string; name: string; state: string };
+  me: { name: string; role: DiningRole; methods: DiningMethod[] };
+  serviceBps: number;
+  spots: Spot[];
+  tabs: FloorTab[];
+  calls: OpenCall[];
+  buttons: { low: string[]; offline: boolean };
+  now: string;
+}
+export interface TabItem extends Omit<OrderItemView, "person"> {
+  id: string;
+  cancelled: { by: string; reason: string } | null;
+}
+export interface TabPayment {
+  id: string;
+  method: DiningMethod;
+  amount: number;
+  received: number | null;
+  takenByName: string;
+  createdAt: string;
+  voided: { by: string; reason: string } | null;
+}
+export interface TabView {
+  id: string;
+  spot: { id: string | null; kind: SpotKind; name: string };
+  note: string | null;
+  status: "open" | "closed";
+  serviceBps: number;
+  billRequestedAt: string | null;
+  openedByName: string;
+  createdAt: string;
+  closedAt: string | null;
+  totals: TabTotals;
+  rounds: { id: string; status: RoundStatus; sentByName: string; createdAt: string; items: TabItem[] }[];
+  payments: TabPayment[];
+}
+export interface KitchenRound {
+  id: string;
+  tabId: string;
+  status: RoundStatus;
+  spotKind: SpotKind;
+  spotName: string;
+  note: string | null;
+  sentByName: string;
+  createdAt: string;
+  items: TabItem[];
+}
+export interface DiningSetup {
+  settings: { enabled: boolean; waiterMethods: DiningMethod[]; serviceBps: number; hasButtonKey: boolean; buttonsSeenAt: string | null };
+  spots: (Spot & { token: string })[];
+  staff: { id: string; name: string; role: StaffRole; joined: boolean; inviteExpiresAt: string | null }[];
+  buttons: { buttonId: string; spotId: string | null; battery: number | null; seenAt: string }[];
+  now: string;
+}

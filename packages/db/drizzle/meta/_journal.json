@@ -57,6 +57,13 @@
       "when": 1798148905243,
       "tag": "0007_fotos",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798260278398,
+      "tag": "0008_salao",
+      "breakpoints": true
     }
   ]
 }

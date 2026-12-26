@@ -67,6 +67,25 @@ export async function loadMenu(db: Database, storeId: string) {
   }));
 }
 
+/** Cardápio que se vende no dia (hoje, se não informado), com as marmitas já montadas com as comidas dele. */
+export async function dayMenu(db: Database, store: StoreRow, day?: string) {
+  const [all, daily] = await Promise.all([loadMenu(db, store.id), dailyMenuOf(db, store, day)]);
+  return {
+    daily,
+    menu: all
+      .filter((c) => c.products.length > 0)
+      .map((c) => ({
+        ...c,
+        products: c.products.map((p) => {
+          const { mealRules, ...item } = resolveMeal(p, daily.groups, daily.itemIds);
+          return { ...item, isMeal: mealRules.length > 0 };
+        }),
+      })),
+    /** Comidas do dia que estão acabando, pelo id da opção. */
+    left: Object.fromEntries([...daily.left].filter(([id, n]) => n > 0 && n <= LOW_PORTIONS && daily.itemIds.has(id))),
+  };
+}
+
 export async function catalogRoutes(app: FastifyInstance, opts: { db: Database; geocoder: Geocoder }) {
   const { db, geocoder } = opts;
   const geoLimit = { config: { rateLimit: { max: 20, timeWindow: "1 minute" } }, preHandler: app.requireUser };
@@ -98,25 +117,12 @@ export async function catalogRoutes(app: FastifyInstance, opts: { db: Database; 
     const days = await schedulableDays(db, store);
     const { day } = req.query;
     if (day && !days.some((d) => d.day === day)) throw new HttpError(409, "DAY_UNAVAILABLE");
-    const [menu, daily, photoOf] = await Promise.all([
-      loadMenu(db, store.id),
-      dailyMenuOf(db, store, day),
-      storePhotos(db, [store.id]),
-    ]);
-    const hasMeals = menu.some((c) => c.products.some((p) => p.mealRules.length > 0));
+    const [{ menu, daily, left }, photoOf] = await Promise.all([dayMenu(db, store, day), storePhotos(db, [store.id])]);
+    const hasMeals = menu.some((c) => c.products.some((p) => p.isMeal));
     return {
       store: publicStore(store, to, photoOf.get(store.id) ?? null),
-      menu: menu
-        .filter((c) => c.products.length > 0)
-        .map((c) => ({
-          ...c,
-          products: c.products.map((p) => {
-            const { mealRules, ...item } = resolveMeal(p, daily.groups, daily.itemIds);
-            return { ...item, isMeal: mealRules.length > 0 };
-          }),
-        })),
-      /** Comidas do dia que estão acabando, pelo id da opção. */
-      left: Object.fromEntries([...daily.left].filter(([id, n]) => n > 0 && n <= LOW_PORTIONS && daily.itemIds.has(id))),
+      menu,
+      left,
       schedule:
         hasMeals && store.scheduling
           ? {

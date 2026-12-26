@@ -2,11 +2,11 @@
 import { useEffect, useState } from "react";
 import type { LateLimits } from "@citfood/shared";
 import { Button, Dialog, ErrorNote, Field, SelectField } from "@/components/ui";
-import { api, type OrderView } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { printSettings, setAutoPrint } from "@/lib/printing";
 
-export function BoardSettings({ limits, orders, onClose, reload }: { limits: LateLimits; orders: OrderView[]; onClose: () => void; reload: () => Promise<void> }) {
+export function BoardSettings({ limits, waiting, onClose, reload }: { limits: LateLimits; waiting: { id: string }[]; onClose: () => void; reload: () => Promise<void> }) {
   const [form, setForm] = useState({ kitchen: String(limits.kitchen), ready: String(limits.ready), route: String(limits.route) });
   const print = printSettings.use();
   const { busy, error, run } = useAction();
@@ -29,8 +29,8 @@ export function BoardSettings({ limits, orders, onClose, reload }: { limits: Lat
             Impressão neste aparelho
           </h3>
           <label className="flex min-h-11 items-center gap-3">
-            <input type="checkbox" checked={print.auto} onChange={(e) => setAutoPrint(e.target.checked, orders)} className="h-5 w-5 accent-teal" />
-            Imprimir sozinho ao aceitar o pedido
+            <input type="checkbox" checked={print.auto} onChange={(e) => setAutoPrint(e.target.checked, waiting)} className="h-5 w-5 accent-teal" />
+            Imprimir sozinho o pedido aceito e o que o garçom mandar
           </label>
           <SelectField label="Largura do papel" value={print.paper} onChange={(e) => printSettings.set({ ...print, paper: e.target.value === "58" ? 58 : 80 })}>
             <option value={80}>80 mm</option>

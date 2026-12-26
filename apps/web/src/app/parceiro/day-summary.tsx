@@ -1,8 +1,9 @@
 "use client";
 import { useState } from "react";
-import { addDays, formatBRL, peakHours, type DaySummary, type HourCount } from "@citfood/shared";
+import { DINING_METHODS, addDays, formatBRL, peakHours, type DaySummary, type DiningSummary, type HourCount } from "@citfood/shared";
 import { IconArrowLeft } from "@/components/icons";
 import { Button, EmptyState, ErrorNote, Skeleton } from "@/components/ui";
+import { METHOD_LABEL } from "@/lib/dining";
 import { useLive } from "@/lib/hooks";
 
 const dayFormat = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
@@ -50,6 +51,7 @@ export function DaySummaryView() {
         </ErrorNote>
       ) : null}
       {s ? <Numbers s={s} isToday={isToday} /> : !error && <Skeleton />}
+      {s?.dining && <DiningNumbers d={s.dining} />}
       <p className="text-xs text-muted">O dia vai das 4h às 4h do dia seguinte. Cada pedido conta no dia em que foi feito, e o agendado, no dia da entrega. O total inclui a taxa de entrega e não desconta a comissão da CITmax.</p>
     </div>
   );
@@ -70,7 +72,7 @@ function Numbers({ s, isToday }: { s: DaySummary; isToday: boolean }) {
   if (s.orders === 0)
     return (
       <EmptyState
-        title={isToday ? "Nenhuma venda hoje ainda" : "Nenhuma venda neste dia"}
+        title={isToday ? "Nenhum pedido do app hoje ainda" : "Nenhum pedido do app neste dia"}
         text={lost ? `Recusados ou cancelados: ${lost}.` : isToday ? "Os números aparecem aqui assim que chegar um pedido." : "Escolha outro dia para comparar."}
       />
     );
@@ -109,6 +111,25 @@ function Numbers({ s, isToday }: { s: DaySummary; isToday: boolean }) {
         </table>
       </section>
     </>
+  );
+}
+
+/** O salão fica à parte: não tem taxa de entrega nem comissão. */
+function DiningNumbers({ d }: { d: DiningSummary }) {
+  const methods = DINING_METHODS.map((m) => `${METHOD_LABEL[m]} ${formatBRL(d.methods[m])}`).join(" · ");
+  return (
+    <section aria-labelledby="resumo-salao" className="flex flex-col gap-3">
+      <h4 id="resumo-salao" className="font-semibold">
+        No salão
+      </h4>
+      <dl className="grid gap-3 sm:grid-cols-3">
+        <Tile label="Recebido no salão" value={formatBRL(d.total)} note={d.service > 0 ? `${formatBRL(d.service)} são de serviço` : undefined} />
+        <Tile label="Comandas pagas" value={String(d.tabs)} />
+        <Tile label="Ainda em aberto" value={formatBRL(d.open.total)} note={`${d.open.tabs} ${d.open.tabs === 1 ? "comanda" : "comandas"}`} />
+      </dl>
+      {d.total > 0 && <p className="text-sm">{methods}</p>}
+      <p className="text-xs text-muted">A comanda conta no dia em que foi paga. Os números acima desta parte são só da entrega.</p>
+    </section>
   );
 }
 

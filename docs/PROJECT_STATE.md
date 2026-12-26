@@ -31,7 +31,11 @@ Prontos e testados sobre o PR 8, sem publicar (D-060 a D-062; migração `0007_f
 ## Junção das 10 ideias (24/12/2026)
 PRs 9, 10 e 11 juntos, para uma revisão só do Codex. Migrações 0005, 0006 e 0007 em ordem, conferidas também sobre um banco que já tinha a 0005. 120 testes automatizados passando. O prêmio de fidelidade vale no pedido agendado, mas não no de empresa. Limite conhecido: “Pedir de novo” usa o cardápio de hoje; com a loja fechada, a marmita aparece como indisponível e o cliente agenda pela página da loja.
 
+## Salão: mesas, comandas, garçom e chamado (26/12/2026)
+Pronto e testado sobre o PR 11, sem publicar (D-070 a D-074; migração `0008_salao`, só cria tabelas). App do garçom em `/garcom`, instalável no Android pelo navegador. 132 testes automatizados e fluxo completo no navegador (garçom em Pixel 7, cliente em iPhone 13, caixa em 375 px, loja em 1280 px). Localmente o teste da migração só confere no CI, que tem PostGIS. Falta a revisão do Codex. Limites conhecidos: o celular precisa estar com o app aberto para tocar o chamado; não separa bar e cozinha; não é documento fiscal; cobrança na maquininha ainda manual; nenhum botão físico nem impressora testados.
+
 ## Pendências
+- Salão: confirmar o modelo da maquininha, integrar a API do Point e testar 1 ou 2 botões reais (`docs/BOTOES.md`).
 - Segurança: confirmar telefone por código e recuperar senha (dependem de serviço de SMS/WhatsApp e de e-mail).
 - Receber os SVGs do logo.
 - Revisão do Codex da entrega 1 e do pedido em dinheiro (no Mac, fora do iCloud).

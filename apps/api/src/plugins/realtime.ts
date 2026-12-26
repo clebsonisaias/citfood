@@ -4,7 +4,7 @@ import { createAdapter } from "@socket.io/redis-adapter";
 import { eq } from "drizzle-orm";
 import type { Redis } from "ioredis";
 import { Server } from "socket.io";
-import { stores, type Database } from "@citfood/db";
+import { diningStaff, stores, type Database } from "@citfood/db";
 import { SESSION_COOKIE, loadUserBySession } from "../auth/sessions.js";
 
 declare module "fastify" {
@@ -43,6 +43,9 @@ export default fp(async function realtimePlugin(
         const [store] = await opts.db.select({ id: stores.id }).from(stores).where(eq(stores.ownerId, user.id));
         if (store) rooms.push(`store:${store.id}`);
       }
+      // A equipe do salão ouve só o que muda no salão, e não os pedidos de entrega.
+      const jobs = await opts.db.select({ id: diningStaff.storeId }).from(diningStaff).where(eq(diningStaff.userId, user.id));
+      rooms.push(...jobs.map((j) => `salon:${j.id}`));
       await socket.join(rooms);
       next();
     } catch (err) {

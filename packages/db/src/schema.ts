@@ -18,9 +18,15 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import {
+  CALL_KINDS,
+  DINING_METHODS,
   ORDER_STATUSES,
+  ROUND_STATUSES,
+  SPOT_KINDS,
+  STAFF_ROLES,
   STORE_STATUSES,
   type AddressSnapshot,
+  type DiningMethod,
   type LateLimits,
   type LoyaltyProgram,
   type MealRule,
@@ -515,4 +521,215 @@ export const menuAlertSends = pgTable(
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.storeId, t.customerId, t.day] }), index("menu_alert_sends_created_idx").on(t.createdAt)],
+);
+
+const ofStore = () =>
+  uuid("store_id")
+    .notNull()
+    .references(() => stores.id, { onDelete: "cascade" });
+const byUser = (column: string) => uuid(column).references(() => users.id, { onDelete: "set null" });
+
+/** Atendimento no salão (D-070). Sem linha, a loja só faz entrega. */
+export const diningSettings = pgTable(
+  "dining_settings",
+  {
+    storeId: ofStore().primaryKey(),
+    enabled: boolean("enabled").notNull().default(true),
+    /** O que o garçom pode receber na mesa; vazio = manda para o caixa. */
+    waiterMethods: jsonb("waiter_methods").$type<DiningMethod[]>().notNull().default([]),
+    serviceBps: integer("service_bps").notNull().default(0),
+    /** Chave da central dos botões de mesa: só o SHA-256. */
+    buttonKeyHash: text("button_key_hash"),
+    buttonsSeenAt: timestamp("buttons_seen_at", { withTimezone: true }),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("dining_settings_button_key_uq").on(t.buttonKeyHash)],
+);
+
+export const staffRoleEnum = pgEnum("staff_role", STAFF_ROLES);
+
+/** Garçons e caixas. Cada um entra com a própria conta, depois de aceitar o convite. */
+export const diningStaff = pgTable(
+  "dining_staff",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storeId: ofStore(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    role: staffRoleEnum("role").notNull(),
+    /** SHA-256 do convite; vale uma vez e some ao ser aceito. */
+    inviteHash: text("invite_hash"),
+    inviteExpiresAt: timestamp("invite_expires_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("dining_staff_user_uq").on(t.storeId, t.userId),
+    uniqueIndex("dining_staff_invite_uq").on(t.inviteHash),
+    index("dining_staff_user_idx").on(t.userId),
+  ],
+);
+
+export const spotKindEnum = pgEnum("spot_kind", SPOT_KINDS);
+
+/** Mesas e comandas numeradas. */
+export const diningSpots = pgTable(
+  "dining_spots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storeId: ofStore(),
+    kind: spotKindEnum("kind").notNull(),
+    name: text("name").notNull(),
+    /** Vai no QR code da mesa e só serve para chamar o garçom. */
+    token: text("token").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("dining_spots_token_uq").on(t.token), uniqueIndex("dining_spots_name_uq").on(t.storeId, t.kind, t.name)],
+);
+
+/** Botões que já deram sinal. Sem mesa, estão esperando a loja dizer onde ficam. */
+export const diningButtons = pgTable(
+  "dining_buttons",
+  {
+    storeId: ofStore(),
+    /** Identificação que a central informa. */
+    buttonId: text("button_id").notNull(),
+    spotId: uuid("spot_id").references(() => diningSpots.id, { onDelete: "set null" }),
+    battery: integer("battery"),
+    seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.storeId, t.buttonId] })],
+);
+
+export const tabStatusEnum = pgEnum("tab_status", ["open", "closed"]);
+
+/** Conta de uma mesa ou comanda. Os totais são calculados enquanto aberta e gravados no fechamento. */
+export const tabs = pgTable(
+  "tabs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storeId: ofStore(),
+    /** Fica nulo se a mesa for apagada depois; `spotName` guarda como ela se chamava. */
+    spotId: uuid("spot_id").references(() => diningSpots.id, { onDelete: "set null" }),
+    spotKind: spotKindEnum("spot_kind").notNull(),
+    spotName: text("spot_name").notNull(),
+    note: text("note"),
+    status: tabStatusEnum("status").notNull().default("open"),
+    serviceBps: integer("service_bps").notNull(),
+    billRequestedAt: timestamp("bill_requested_at", { withTimezone: true }),
+    subtotal: integer("subtotal").notNull().default(0),
+    service: integer("service").notNull().default(0),
+    openedBy: byUser("opened_by"),
+    openedByName: text("opened_by_name").notNull(),
+    createdAt: createdAt(),
+    closedBy: byUser("closed_by"),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("tabs_open_spot_uq").on(t.spotId).where(sql`${t.status} = 'open'`),
+    index("tabs_store_idx").on(t.storeId, t.status, t.closedAt),
+  ],
+);
+
+export const roundStatusEnum = pgEnum("round_status", ROUND_STATUSES);
+
+/** Cada envio do garçom para a cozinha. */
+export const tabRounds = pgTable(
+  "tab_rounds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storeId: ofStore(),
+    tabId: uuid("tab_id")
+      .notNull()
+      .references(() => tabs.id, { onDelete: "cascade" }),
+    status: roundStatusEnum("status").notNull().default("sent"),
+    /** Dia do cardápio, para descontar as porções da marmita. */
+    menuDay: date("menu_day").notNull(),
+    sentBy: byUser("sent_by"),
+    sentByName: text("sent_by_name").notNull(),
+    idempotencyKey: uuid("idempotency_key").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("tab_rounds_idempotency_uq").on(t.tabId, t.idempotencyKey),
+    index("tab_rounds_tab_idx").on(t.tabId),
+    index("tab_rounds_kitchen_idx").on(t.storeId, t.createdAt).where(sql`${t.status} <> 'served'`),
+    index("tab_rounds_menu_day_idx").on(t.storeId, t.menuDay),
+  ],
+);
+
+export const tabItems = pgTable(
+  "tab_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    roundId: uuid("round_id")
+      .notNull()
+      .references(() => tabRounds.id, { onDelete: "cascade" }),
+    productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
+    position: integer("position").notNull(),
+    name: text("name").notNull(),
+    quantity: integer("quantity").notNull(),
+    unitPrice: integer("unit_price").notNull(),
+    total: integer("total").notNull(),
+    options: jsonb("options").$type<PricedLine["options"]>().notNull(),
+    foodIds: jsonb("food_ids").$type<string[]>().notNull().default([]),
+    notes: text("notes"),
+    /** O item cancelado continua na conta, riscado, com quem tirou e por quê. */
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelledByName: text("cancelled_by_name"),
+    cancelReason: text("cancel_reason"),
+  },
+  (t) => [index("tab_items_round_idx").on(t.roundId)],
+);
+
+export const diningMethodEnum = pgEnum("dining_method", DINING_METHODS);
+
+/** Pagamentos registrados. Uma conta pode ser dividida em vários. */
+export const tabPayments = pgTable(
+  "tab_payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tabId: uuid("tab_id")
+      .notNull()
+      .references(() => tabs.id, { onDelete: "cascade" }),
+    method: diningMethodEnum("method").notNull(),
+    amount: integer("amount").notNull(),
+    received: integer("received"),
+    takenBy: byUser("taken_by"),
+    takenByName: text("taken_by_name").notNull(),
+    idempotencyKey: uuid("idempotency_key").notNull(),
+    createdAt: createdAt(),
+    voidedAt: timestamp("voided_at", { withTimezone: true }),
+    voidedByName: text("voided_by_name"),
+    voidReason: text("void_reason"),
+  },
+  (t) => [
+    uniqueIndex("tab_payments_idempotency_uq").on(t.tabId, t.idempotencyKey),
+    check("tab_payments_amount_ck", sql`${t.amount} > 0`),
+  ],
+);
+
+export const callKindEnum = pgEnum("call_kind", CALL_KINDS);
+
+/** Chamados do garçom, pelo QR code ou pelo botão. Fica aberto até alguém atender. */
+export const diningCalls = pgTable(
+  "dining_calls",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storeId: ofStore(),
+    spotId: uuid("spot_id")
+      .notNull()
+      .references(() => diningSpots.id, { onDelete: "cascade" }),
+    kind: callKindEnum("kind").notNull(),
+    source: text("source").$type<"qr" | "button">().notNull(),
+    /** Vezes que apertaram enquanto esperavam. */
+    presses: integer("presses").notNull().default(1),
+    createdAt: createdAt(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+    answeredByName: text("answered_by_name"),
+  },
+  (t) => [
+    uniqueIndex("dining_calls_open_uq").on(t.spotId).where(sql`${t.answeredAt} is null`),
+    index("dining_calls_store_idx").on(t.storeId, t.createdAt),
+  ],
 );

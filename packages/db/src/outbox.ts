@@ -5,6 +5,13 @@ import { outbox } from "./schema.js";
 
 export const ORDER_TOPIC = "order.status";
 
+/** Algo mudou no salão da loja (comanda, cozinha ou chamado). */
+export const DINING_TOPIC = "dining.changed";
+
+export interface DiningEventPayload {
+  storeId: string;
+}
+
 export interface OrderEventPayload {
   orderId: string;
   storeId: string;

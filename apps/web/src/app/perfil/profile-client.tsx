@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AddressDialog } from "@/components/address";
 import { Button, ErrorNote, PageHeader, SignInPrompt, Skeleton, buttonClass } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -51,6 +51,7 @@ export function ProfileClient() {
             <Link href="/parceiro" className={buttonClass("secondary")}>
               {user.roles.includes("merchant") ? "Abrir painel do restaurante" : "Cadastrar meu restaurante"}
             </Link>
+            <SalonLink />
             {user.roles.includes("admin") && (
               <Link href="/admin" className={buttonClass("secondary")}>
                 Abrir administração
@@ -70,4 +71,19 @@ export function ProfileClient() {
       {addresses && <AddressDialog onClose={() => setAddresses(false)} />}
     </>
   );
+}
+
+/** Aparece só para quem trabalha no salão de algum restaurante. */
+function SalonLink() {
+  const [works, setWorks] = useState(false);
+  useEffect(() => {
+    api<{ stores: unknown[] }>("/dining/stores")
+      .then((r) => setWorks(r.stores.length > 0))
+      .catch(() => {});
+  }, []);
+  return works ? (
+    <Link href="/garcom" className={buttonClass("secondary")}>
+      Abrir comandas do salão
+    </Link>
+  ) : null;
 }
