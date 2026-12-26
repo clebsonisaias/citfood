@@ -1,5 +1,5 @@
-import { and, asc, desc, eq, gte, inArray, lt, notInArray, sql } from "drizzle-orm";
-import { dailyMenus, mealGroups, orderItems, orders, type Database, type Tx } from "@citfood/db";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
+import { dailyMenus, mealGroups, orderItems, orders, tabItems, tabRounds, type Database, type Tx } from "@citfood/db";
 import { DAILY_MENU_DAYS, addDays, menuDay, openSlots, portionsLeft, storeTimeZone, type MealGroup } from "@citfood/shared";
 import type { StoreRow } from "./quote.js";
 
@@ -22,7 +22,7 @@ export const mealGroupsOf = (db: Database | Tx, storeId: string): Promise<MealGr
 export const DEAD = ["REJECTED", "CANCELLED", "EXPIRED"] as const;
 
 /**
- * Porções de cada comida já em pedidos, por dia do cardápio. É uma conta sobre os pedidos, e não um contador:
+ * Porções de cada comida já em pedidos e em comandas do salão, por dia do cardápio. É uma conta sobre os pedidos, e não um contador:
  * recusar ou cancelar devolve as porções sem nenhum passo a mais (D-041).
  */
 export async function soldPortions(db: Database | Tx, storeId: string, days: string[]): Promise<Map<string, Map<string, number>>> {
@@ -37,8 +37,22 @@ export async function soldPortions(db: Database | Tx, storeId: string, days: str
     .select({ day: each.day, food: each.food, n: sql<number>`sum(${each.quantity})::int` })
     .from(each)
     .groupBy(each.day, each.food);
+  const tabFood = sql<string>`jsonb_array_elements_text(${tabItems.foodIds})`;
+  const eachTab = db
+    .select({ day: tabRounds.menuDay, food: tabFood.as("food"), quantity: tabItems.quantity })
+    .from(tabItems)
+    .innerJoin(tabRounds, eq(tabRounds.id, tabItems.roundId))
+    .where(and(eq(tabRounds.storeId, storeId), inArray(tabRounds.menuDay, days), isNull(tabItems.cancelledAt)))
+    .as("each_tab_food");
+  const inTabs = await db
+    .select({ day: eachTab.day, food: eachTab.food, n: sql<number>`sum(${eachTab.quantity})::int` })
+    .from(eachTab)
+    .groupBy(eachTab.day, eachTab.food);
   const sold = new Map(days.map((d) => [d, new Map<string, number>()]));
-  for (const r of rows) sold.get(r.day!)?.set(r.food, r.n);
+  for (const r of [...rows, ...inTabs]) {
+    const day = sold.get(r.day!);
+    day?.set(r.food, (day.get(r.food) ?? 0) + r.n);
+  }
   return sold;
 }
 

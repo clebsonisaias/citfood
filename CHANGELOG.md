@@ -21,6 +21,11 @@
 - 21/12/2026: revisão de UI (skills de UX): ícones nas categorias e na barra inferior (texto saiu de 11px para 12px, aba ativa marcada), endereço com ícone e seta, busca com rótulo e fonte de 16px (sem zoom no iPhone), estado vazio com ação “Cadastrar meu restaurante”, formulário de entrar com validação ao sair do campo e foco no primeiro erro, tela de sucesso com próximo passo, botão “Voltar”, “Tentar de novo” na página offline e “Em breve” no lugar de “Próxima entrega” nos painéis.
 
 ### Adicionado
+- 26/12/2026: salão (migração `0008_salao`):
+  - App do garçom para celular: mesas e comandas numeradas, pedido com adicionais e observação, conta enviada ao caixa.
+  - Caixa: receber em dinheiro, Pix ou cartão, dividir a conta e estornar. A loja decide se o garçom também recebe.
+  - Pedidos do salão no quadro da loja, com impressão para a cozinha, e números do salão no resumo do dia.
+  - Chamar o garçom pelo QR code da mesa ou por um botão físico (`docs/BOTOES.md`).
 - 24/12/2026: encomendas (migração `0005_marmita_agendada`):
   - Marmita agendada: o cliente escolhe o dia e a janela de 30 minutos, mesmo com a loja fechada.
   - Porções por comida no cardápio do dia; ao esgotar, a opção some para o cliente.

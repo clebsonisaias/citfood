@@ -1,7 +1,5 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import type { OrderStatus } from "@citfood/shared";
-import type { OrderView } from "./api";
 import { persistent } from "./storage";
 
 export interface PrintSettings {
@@ -13,8 +11,6 @@ export interface PrintSettings {
 export const printSettings = persistent<PrintSettings>("cf-print", { auto: false, paper: 80 });
 const printed = persistent<string[]>("cf-printed", []);
 
-/** Imprime depois do aceite: pedido recusado não gasta papel. */
-const PRINTABLE: ReadonlySet<OrderStatus> = new Set(["ACCEPTED", "PREPARING"]);
 const markPrinted = (ids: string[]) => printed.set([...new Set([...printed.get(), ...ids])].slice(-300));
 
 /** Reserva o pedido para esta aba. Com o quadro aberto em duas abas, só uma imprime. */
@@ -28,28 +24,29 @@ async function claim(id: string): Promise<boolean> {
 }
 
 /** Liga a impressão automática a partir de agora: o que já está na cozinha não é impresso de novo. */
-export function setAutoPrint(auto: boolean, orders: OrderView[]) {
-  if (auto) markPrinted(orders.filter((o) => PRINTABLE.has(o.status)).map((o) => o.id));
+export function setAutoPrint(auto: boolean, waiting: { id: string }[]) {
+  if (auto) markPrinted(waiting.map((w) => w.id));
   printSettings.set({ ...printSettings.get(), auto });
 }
 
 /**
- * Fila de impressão do quadro. `job` é o pedido a desenhar no recibo; quando ele aparece na página, imprime e segue.
+ * Fila de impressão do quadro, com o que já pode ir para o papel: pedidos aceitos e envios do salão. `job` é o que
+ * desenhar no recibo; quando ele aparece na página, imprime e segue.
  * O navegador não informa se o papel saiu, por isso o cartão sempre oferece imprimir de novo.
  */
-export function usePrinter(orders: OrderView[] | undefined) {
+export function usePrinter<T extends { id: string }>(ready: T[]) {
   const { auto } = printSettings.use();
-  const [queue, setQueue] = useState<OrderView[]>([]);
+  const [queue, setQueue] = useState<T[]>([]);
   const [waited, setWaited] = useState(false);
   const job = queue[0] ?? null;
 
   useEffect(() => {
     if (!auto) return;
-    for (const o of orders ?? []) {
-      if (!PRINTABLE.has(o.status) || printed.get().includes(o.id)) continue;
-      void claim(o.id).then((ok) => ok && setQueue((q) => [...q, o]));
+    for (const r of ready) {
+      if (printed.get().includes(r.id)) continue;
+      void claim(r.id).then((ok) => ok && setQueue((q) => [...q, r]));
     }
-  }, [auto, orders]);
+  }, [auto, ready]);
 
   useEffect(() => {
     if (!job) return;
@@ -63,7 +60,7 @@ export function usePrinter(orders: OrderView[] | undefined) {
     return () => clearTimeout(t);
   }, [job]);
 
-  const print = useCallback((o: OrderView) => {
+  const print = useCallback((o: T) => {
     markPrinted([o.id]);
     setQueue((q) => [...q, o]);
   }, []);

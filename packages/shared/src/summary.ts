@@ -1,3 +1,4 @@
+import type { DiningSummary } from "./dining.js";
 import { DAY_STARTS_AT_HOUR } from "./meal.js";
 import { ORDER_STATUSES, type OrderStatus } from "./order-state.js";
 
@@ -28,6 +29,8 @@ export interface DaySummary {
   lost: { orders: number; total: number };
   items: { name: string; quantity: number; total: number }[];
   hours: HourCount[];
+  /** null = a loja não atende no salão e não teve comandas no dia. */
+  dining: DiningSummary | null;
 }
 
 /** Posição da hora no dia da loja, que começa às 4h: 23h vem antes de 1h. */

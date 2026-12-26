@@ -1,7 +1,7 @@
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
 import { Emitter } from "@socket.io/redis-emitter";
-import { ORDER_TOPIC, createDb, rejectUnansweredOrders, relayOutbox, sendMenuAlerts, type OrderEventPayload } from "@citfood/db";
+import { DINING_TOPIC, ORDER_TOPIC, createDb, rejectUnansweredOrders, relayOutbox, sendMenuAlerts, type DiningEventPayload, type OrderEventPayload } from "@citfood/db";
 import { createSender, whatsAppConfig } from "./whatsapp.js";
 
 // Publica a outbox no tempo real e recusa pedidos sem resposta da loja.
@@ -34,6 +34,10 @@ worker.on("failed", (job, err) => console.error(`[worker] ${job?.name} falhou:`,
 
 const emitter = new Emitter(connection);
 const publish = (topic: string, payload: string) => {
+  if (topic === DINING_TOPIC) {
+    const { storeId } = JSON.parse(payload) as DiningEventPayload;
+    return void emitter.to([`store:${storeId}`, `salon:${storeId}`]).emit("dining");
+  }
   if (topic !== ORDER_TOPIC) return console.warn(`[worker] tópico sem destino: ${topic}`);
   const e = JSON.parse(payload) as OrderEventPayload;
   emitter.to([`store:${e.storeId}`, `user:${e.customerId}`]).emit("order", { orderId: e.orderId, status: e.status });

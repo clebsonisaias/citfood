@@ -1,8 +1,9 @@
 import type { FastifyInstance } from "fastify";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { orderItems, orders, stores, type Database } from "@citfood/db";
-import { DAILY_MENU_DAYS, DAY_STARTS_AT_HOUR, LOST_STATUSES, SOLD_STATUSES, fillHours, menuDay, storeTimeZone, type DaySummary } from "@citfood/shared";
+import { diningSettings, orderItems, orders, stores, tabPayments, tabs, type Database } from "@citfood/db";
+import { DAILY_MENU_DAYS, DAY_STARTS_AT_HOUR, LOST_STATUSES, SOLD_STATUSES, fillHours, menuDay, storeTimeZone, type DaySummary, type DiningMethod } from "@citfood/shared";
+import { tabDetails } from "../services/dining.js";
 import { HttpError, parse } from "../services/http.js";
 
 const TOP_ITEMS = 10;
@@ -59,6 +60,44 @@ export async function summaryRoutes(app: FastifyInstance, opts: { db: Database }
       db.select({ hour, orders: count }).from(orders).where(sold).groupBy(hour),
     ]);
 
+    // O salão conta no dia em que a comanda foi paga e fica separado: não tem entrega nem comissão (D-070).
+    const closed = and(
+      eq(tabs.storeId, store.id),
+      eq(tabs.status, "closed"),
+      sql`${tabs.closedAt} >= ${startOf(0)}`,
+      sql`${tabs.closedAt} < ${startOf(1)}`,
+    );
+    const [[room], paid, openTabs, [settings]] = await Promise.all([
+      db
+        .select({
+          tabs: sql<number>`count(*) filter (where ${tabs.subtotal} > 0)`.mapWith(Number),
+          total: sql<number>`coalesce(sum(${tabs.subtotal} + ${tabs.service}), 0)`.mapWith(Number),
+          service: sql<number>`coalesce(sum(${tabs.service}), 0)`.mapWith(Number),
+        })
+        .from(tabs)
+        .where(closed),
+      db
+        .select({ method: tabPayments.method, total: sql<number>`sum(${tabPayments.amount})`.mapWith(Number) })
+        .from(tabPayments)
+        .innerJoin(tabs, eq(tabs.id, tabPayments.tabId))
+        .where(and(closed, isNull(tabPayments.voidedAt)))
+        .groupBy(tabPayments.method),
+      day === today
+        ? db.select().from(tabs).where(and(eq(tabs.storeId, store.id), eq(tabs.status, "open")))
+        : Promise.resolve([]),
+      db.select({ enabled: diningSettings.enabled }).from(diningSettings).where(eq(diningSettings.storeId, store.id)),
+    ]);
+    const openDetails = await tabDetails(db, openTabs);
+    const paidIn = (m: DiningMethod) => paid.find((p) => p.method === m)?.total ?? 0;
+    const dining =
+      settings?.enabled || room!.tabs > 0
+        ? {
+            ...room!,
+            methods: { cash: paidIn("cash"), pix: paidIn("pix"), card: paidIn("card") },
+            open: { tabs: openDetails.length, total: openDetails.reduce((n, t) => n + t.totals.total, 0) },
+          }
+        : null;
+
     const add = (rows: typeof byStatus) => ({
       orders: rows.reduce((n, r) => n + r.orders, 0),
       total: rows.reduce((n, r) => n + r.total, 0),
@@ -73,6 +112,7 @@ export async function summaryRoutes(app: FastifyInstance, opts: { db: Database }
       lost: add(byStatus.filter((r) => LOST_STATUSES.includes(r.status))),
       items,
       hours: fillHours(hours),
+      dining,
     };
   });
 }

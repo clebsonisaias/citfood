@@ -23,6 +23,9 @@ import { menuAlertRoutes } from "./routes/menu-alerts.js";
 import { reorderRoutes } from "./routes/reorder.js";
 import { photoRoutes } from "./routes/photos.js";
 import { summaryRoutes } from "./routes/summary.js";
+import { diningRoutes } from "./routes/dining.js";
+import { diningSetupRoutes } from "./routes/dining-setup.js";
+import { callRoutes } from "./routes/calls.js";
 import { healthRoutes } from "./routes/health.js";
 import { authRoutes } from "./routes/auth.js";
 
@@ -93,6 +96,9 @@ export async function buildApp(deps: AppDeps) {
   await app.register(agendaRoutes, { db: deps.db });
   await app.register(photoRoutes, { db: deps.db });
   await app.register(summaryRoutes, { db: deps.db });
+  await app.register(diningSetupRoutes, { db: deps.db });
+  await app.register(diningRoutes, { db: deps.db });
+  await app.register(callRoutes, { db: deps.db });
   await app.register(adminRoutes, { db: deps.db });
   await app.register(realtimePlugin, { db: deps.db, redis: deps.redis, webOrigins: config.WEB_ORIGIN });
 

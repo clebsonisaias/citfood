@@ -15,3 +15,4 @@ export * from "./loyalty.js";
 export * from "./reorder.js";
 export * from "./menu-alert.js";
 export * from "./summary.js";
+export * from "./dining.js";

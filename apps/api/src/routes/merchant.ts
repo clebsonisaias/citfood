@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { and, asc, eq, gt, inArray, notInArray, or } from "drizzle-orm";
 import {
   dailyMenus,
+  diningSettings,
   mealGroups,
   menuCategories,
   orderEvents,
@@ -95,13 +96,14 @@ export async function merchantRoutes(app: FastifyInstance, opts: { db: Database;
 
   app.get("/merchant/store", owner, async (req) => {
     const [store] = await db.select().from(stores).where(eq(stores.ownerId, req.user!.id));
-    if (!store) return { store: null, menu: [], daily: null };
-    const [menu, daily, photoOf] = await Promise.all([
+    if (!store) return { store: null, menu: [], daily: null, dining: false };
+    const [menu, daily, photoOf, [dining]] = await Promise.all([
       loadMenu(db, store.id),
       dailyMenuEditor(db, store),
       storePhotos(db, [store.id]),
+      db.select({ enabled: diningSettings.enabled }).from(diningSettings).where(eq(diningSettings.storeId, store.id)),
     ]);
-    return { store: { ...ownStoreView(store), photoId: photoOf.get(store.id) ?? null }, menu, daily };
+    return { store: { ...ownStoreView(store), photoId: photoOf.get(store.id) ?? null }, menu, daily, dining: dining?.enabled ?? false };
   });
 
   app.post("/merchant/store", owner, async (req, reply) => {

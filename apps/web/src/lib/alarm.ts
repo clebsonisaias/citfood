@@ -41,7 +41,7 @@ const EVERY_MS = 2_500;
  * Alerta de pedido novo: toca até a loja responder. O navegador só libera som depois de um toque na página,
  * então `ready` diz se já pode tocar e `enable` deve ser chamado num clique.
  */
-export function useAlarm(ringing: boolean) {
+export function useAlarm(ringing: boolean, everyMs = EVERY_MS) {
   const ctx = useRef<AudioContext | null>(null);
   const [ready, setReady] = useState(false);
 
@@ -75,15 +75,21 @@ export function useAlarm(ringing: boolean) {
       navigator.vibrate?.(300);
     };
     play();
-    const timer = setInterval(play, EVERY_MS);
+    const timer = setInterval(play, everyMs);
     return () => clearInterval(timer);
-  }, [ringing, ready]);
+  }, [ringing, ready, everyMs]);
 
   const warn = useCallback(() => {
     if (ctx.current?.state === "running") lowTone(ctx.current);
   }, []);
 
-  return { ready, enable, warn };
+  /** O toque de pedido novo, uma vez só. */
+  const chime = useCallback(() => {
+    if (ctx.current?.state === "running") ring(ctx.current);
+    navigator.vibrate?.(300);
+  }, []);
+
+  return { ready, enable, warn, chime };
 }
 
 /** Mantém a tela acesa enquanto a loja está aberta, quando o aparelho permite. */

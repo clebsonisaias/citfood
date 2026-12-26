@@ -5,11 +5,12 @@ import { IconBell } from "@/components/icons";
 import { OrderItems, OrderTotals } from "@/components/order-summary";
 import { Button, Dialog, ErrorNote, Field, Skeleton, buttonClass } from "@/components/ui";
 import { useAlarm, useWakeLock } from "@/lib/alarm";
-import { ApiError, api, type Board, type BoardOrder, type OrderView } from "@/lib/api";
-import { useAction, useLive } from "@/lib/hooks";
+import { ApiError, api, type Board, type BoardOrder, type KitchenRound, type OrderView } from "@/lib/api";
+import { useAction, useLive, useServerNow } from "@/lib/hooks";
 import { FAILED, STATUS_LABEL, deliveryText, formatDateTime, formatKm, formatPhone, formatTime } from "@/lib/order-text";
 import { printSettings, usePrinter } from "@/lib/printing";
 import { BoardSettings } from "./board-settings";
+import { KitchenSection, KitchenTicket } from "./kitchen";
 import { Receipt } from "./receipt";
 
 const NEXT: Partial<Record<OrderStatus, { to: OrderStatus; label: string }>> = {
@@ -44,24 +45,35 @@ function openingText(b: Board, now: Date, schedules: boolean) {
 const isWaiting = (o: BoardOrder, now: Date) =>
   o.status === "ACCEPTED" && !!o.scheduledFor && now < kitchenStart(new Date(o.scheduledFor), o.etaMinutes);
 
-/** Hora do servidor, atualizada a cada 5 segundos: o relógio do aparelho pode estar errado. */
-function useServerNow(serverNow: string | undefined) {
-  const skew = useMemo(() => (serverNow ? Date.parse(serverNow) - Date.now() : 0), [serverNow]);
-  const [tick, setTick] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setTick(Date.now()), 5_000);
-    return () => clearInterval(t);
-  }, []);
-  return useMemo(() => new Date(tick + skew), [tick, skew]);
+/** Vai para a impressora depois do aceite: pedido recusado não gasta papel. */
+const PRINTABLE: ReadonlySet<OrderStatus> = new Set(["ACCEPTED", "PREPARING"]);
+type Job = { id: string; order: OrderView; round?: undefined } | { id: string; round: KitchenRound; order?: undefined };
+
+interface BoardProps {
+  canOpen: boolean;
+  storeId: string;
+  storeName: string;
+  schedules: boolean;
+  /** Mostra também o que o garçom manda para a cozinha. */
+  dining: boolean;
 }
 
-export function OrderBoard({ canOpen, storeName, schedules }: { canOpen: boolean; storeName: string; schedules: boolean }) {
+export function OrderBoard({ canOpen, storeId, storeName, schedules, dining }: BoardProps) {
   const { data, error, reload } = useLive<Board>("/merchant/orders", 10_000);
   const toggle = useAction();
   const [rejecting, setRejecting] = useState<OrderView | null>(null);
   const [settings, setSettings] = useState(false);
   const { paper } = printSettings.use();
-  const printer = usePrinter(data?.orders);
+  const kitchen = useLive<{ rounds: KitchenRound[] }>(dining ? `/dining/${storeId}/kitchen` : null, 10_000, "dining");
+  const rounds = kitchen.data?.rounds;
+  const jobs = useMemo<Job[]>(
+    () => [
+      ...(data?.orders ?? []).filter((o) => PRINTABLE.has(o.status)).map((order) => ({ id: order.id, order })),
+      ...(rounds ?? []).filter((r) => r.status === "sent").map((round) => ({ id: round.id, round })),
+    ],
+    [data?.orders, rounds],
+  );
+  const printer = usePrinter(jobs);
   const now = useServerNow(data?.now);
 
   const fresh = data?.orders.filter((o) => o.status === "PLACED").length ?? 0;
@@ -88,6 +100,16 @@ export function OrderBoard({ canOpen, storeName, schedules }: { canOpen: boolean
     unheard.forEach((k) => warned.current.add(k));
     warn();
   }, [lateKeys, soundReady, warn]);
+
+  // Envio do salão toca uma vez: ele já está aceito, só precisa ser visto.
+  const heard = useRef<Set<string> | null>(null);
+  const { chime } = alarm;
+  useEffect(() => {
+    if (!rounds) return;
+    const sent = rounds.filter((r) => r.status === "sent").map((r) => r.id);
+    if (heard.current && sent.some((id) => !heard.current!.has(id))) chime();
+    heard.current = new Set([...(heard.current ?? []), ...sent]);
+  }, [rounds, chime]);
 
   const title = fresh ? `(${fresh}) Pedido novo · CITfood` : late.size ? `(${late.size}) Atrasado · CITfood` : null;
   useEffect(() => {
@@ -147,6 +169,10 @@ export function OrderBoard({ canOpen, storeName, schedules }: { canOpen: boolean
       )}
       {!!error && <ErrorNote error="Sem conexão: pedidos novos podem não aparecer. Verifique a internet." />}
 
+      {dining && (
+        <KitchenSection storeId={storeId} rounds={rounds} error={kitchen.error} now={now} reload={kitchen.reload} onPrint={(round) => printer.print({ id: round.id, round })} />
+      )}
+
       <div className="grid items-start gap-5 lg:grid-cols-3">
         {COLUMNS.map((c) => {
           const list = orders.filter((o) => c.statuses.includes(o.status) && !isWaiting(o, now));
@@ -157,7 +183,7 @@ export function OrderBoard({ canOpen, storeName, schedules }: { canOpen: boolean
               </h3>
               {list.length === 0 && <p className="rounded-2xl border border-dashed border-line p-4 text-sm text-muted">{c.empty}</p>}
               {list.map((o) => (
-                <OrderCard key={o.id} order={o} now={now} late={late.get(o.id)} onPrint={() => printer.print(o)} reload={reload} onReject={() => setRejecting(o)} />
+                <OrderCard key={o.id} order={o} now={now} late={late.get(o.id)} onPrint={() => printer.print({ id: o.id, order: o })} reload={reload} onReject={() => setRejecting(o)} />
               ))}
             </section>
           );
@@ -172,7 +198,7 @@ export function OrderBoard({ canOpen, storeName, schedules }: { canOpen: boolean
           <p className="mt-1 text-sm text-muted">Eles entram sozinhos em “Na cozinha” perto da hora. O total a preparar está na aba Encomendas.</p>
           <div className="mt-3 grid items-start gap-4 lg:grid-cols-3">
             {waiting.map((o) => (
-              <OrderCard key={o.id} order={o} now={now} onPrint={() => printer.print(o)} reload={reload} onReject={() => setRejecting(o)} />
+              <OrderCard key={o.id} order={o} now={now} onPrint={() => printer.print({ id: o.id, order: o })} reload={reload} onReject={() => setRejecting(o)} />
             ))}
           </div>
         </details>
@@ -194,8 +220,9 @@ export function OrderBoard({ canOpen, storeName, schedules }: { canOpen: boolean
           </ul>
         </details>
       )}
-      {settings && <BoardSettings limits={data.lateLimits} orders={orders} onClose={() => setSettings(false)} reload={reload} />}
-      {printer.job && <Receipt order={printer.job} storeName={storeName} paper={paper} />}
+      {settings && <BoardSettings limits={data.lateLimits} waiting={jobs} onClose={() => setSettings(false)} reload={reload} />}
+      {printer.job?.round && <KitchenTicket round={printer.job.round} paper={paper} />}
+      {printer.job?.order && <Receipt order={printer.job.order} storeName={storeName} paper={paper} />}
       {rejecting && <RejectDialog order={rejecting} onClose={() => setRejecting(null)} reload={reload} />}
     </div>
   );

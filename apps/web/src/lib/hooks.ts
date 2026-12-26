@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import { API, ApiError, api, type PublicUser } from "./api";
 
@@ -70,9 +70,9 @@ export function usePolling<T>(path: string | null, everyMs: number) {
 
 /**
  * Busca `path` e mantém atualizado: na hora quando chega aviso de pedido, ao voltar para a tela e,
- * como garantia se o aviso falhar, a cada `everyMs`.
+ * como garantia se o aviso falhar, a cada `everyMs`. O salão tem avisos próprios (`dining`).
  */
-export function useLive<T>(path: string | null, everyMs: number) {
+export function useLive<T>(path: string | null, everyMs: number, event: "order" | "dining" = "order") {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<unknown>(null);
   const latest = useRef(0);
@@ -96,7 +96,7 @@ export function useLive<T>(path: string | null, everyMs: number) {
     const { socket, release } = acquireSocket();
     const refresh = () => void reload();
     const onVisible = () => document.visibilityState === "visible" && refresh();
-    socket.on("order", refresh);
+    socket.on(event, refresh);
     socket.on("connect", refresh);
     window.addEventListener("online", refresh);
     document.addEventListener("visibilitychange", onVisible);
@@ -104,15 +104,26 @@ export function useLive<T>(path: string | null, everyMs: number) {
     return () => {
       latest.current++;
       clearInterval(timer);
-      socket.off("order", refresh);
+      socket.off(event, refresh);
       socket.off("connect", refresh);
       window.removeEventListener("online", refresh);
       document.removeEventListener("visibilitychange", onVisible);
       release();
     };
-  }, [path, everyMs, reload]);
+  }, [path, everyMs, event, reload]);
 
   return { data, error, reload };
+}
+
+/** Hora do servidor, atualizada a cada `everyMs`: o relógio do aparelho pode estar errado. */
+export function useServerNow(serverNow: string | undefined, everyMs = 5_000) {
+  const skew = useMemo(() => (serverNow ? Date.parse(serverNow) - Date.now() : 0), [serverNow]);
+  const [tick, setTick] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setTick(Date.now()), everyMs);
+    return () => clearInterval(t);
+  }, [everyMs]);
+  return useMemo(() => new Date(tick + skew), [tick, skew]);
 }
 
 /** Executa uma ação por vez e guarda o erro para mostrar na tela. */
