@@ -20,6 +20,8 @@ import {
 import {
   CALL_KINDS,
   DINING_METHODS,
+  GIG_APPLICATION_STATUSES,
+  GIG_CONTRACTS,
   ORDER_STATUSES,
   ROUND_STATUSES,
   SPOT_KINDS,
@@ -27,6 +29,7 @@ import {
   STORE_STATUSES,
   type AddressSnapshot,
   type DiningMethod,
+  type GigRole,
   type LateLimits,
   type LoyaltyProgram,
   type MealRule,
@@ -732,4 +735,56 @@ export const diningCalls = pgTable(
     uniqueIndex("dining_calls_open_uq").on(t.spotId).where(sql`${t.answeredAt} is null`),
     index("dining_calls_store_idx").on(t.storeId, t.createdAt),
   ],
+);
+
+export const gigContractEnum = pgEnum("gig_contract", GIG_CONTRACTS);
+
+/** Vagas de diária anunciadas pelas lojas (D-080). */
+export const gigs = pgTable(
+  "gigs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storeId: ofStore(),
+    role: text("role").$type<GigRole>().notNull(),
+    contract: gigContractEnum("contract").notNull(),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    /** Valor da diária, por pessoa. */
+    pay: integer("pay").notNull(),
+    slots: integer("slots").notNull(),
+    meal: boolean("meal").notNull(),
+    transport: boolean("transport").notNull(),
+    needsInvoice: boolean("needs_invoice").notNull(),
+    notes: text("notes"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("gigs_open_idx").on(t.startsAt).where(sql`${t.cancelledAt} is null`),
+    index("gigs_store_idx").on(t.storeId, t.endsAt),
+    check("gigs_values_ck", sql`${t.pay} > 0 and ${t.slots} > 0 and ${t.endsAt} > ${t.startsAt}`),
+  ],
+);
+
+export const gigApplicationStatusEnum = pgEnum("gig_application_status", GIG_APPLICATION_STATUSES);
+
+export const gigApplications = pgTable(
+  "gig_applications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    gigId: uuid("gig_id")
+      .notNull()
+      .references(() => gigs.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    phone: text("phone").notNull(),
+    issuesInvoice: boolean("issues_invoice").notNull(),
+    experience: text("experience"),
+    status: gigApplicationStatusEnum("status").notNull().default("applied"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("gig_applications_person_uq").on(t.gigId, t.userId), index("gig_applications_user_idx").on(t.userId, t.status)],
 );

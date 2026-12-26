@@ -1,7 +1,7 @@
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
 import { Emitter } from "@socket.io/redis-emitter";
-import { DINING_TOPIC, ORDER_TOPIC, createDb, rejectUnansweredOrders, relayOutbox, sendMenuAlerts, type DiningEventPayload, type OrderEventPayload } from "@citfood/db";
+import { DINING_TOPIC, ORDER_TOPIC, createDb, purgeGigApplications, rejectUnansweredOrders, relayOutbox, sendMenuAlerts, type DiningEventPayload, type OrderEventPayload } from "@citfood/db";
 import { createSender, whatsAppConfig } from "./whatsapp.js";
 
 // Publica a outbox no tempo real e recusa pedidos sem resposta da loja.
@@ -65,6 +65,10 @@ if (!whatsApp) console.log("[worker] cardápio no WhatsApp desligado: falta a co
 const loops = Promise.all([
   loop("outbox", 1_000, () => relayOutbox(db, publish)),
   loop("recusa por falta de resposta", 15_000, () => rejectUnansweredOrders(db)),
+  loop("limpeza das candidaturas antigas", 3_600_000, async () => {
+    await purgeGigApplications(db);
+    return 0;
+  }),
   ...(whatsApp
     ? [loop("cardápio no WhatsApp", 60_000, () => sendMenuAlerts(db, createSender(whatsApp), { maxPerDay: whatsApp.maxPerDay }))]
     : []),

@@ -5,6 +5,9 @@ import type {
   DeliveryQuote,
   DiningMethod,
   DiningRole,
+  GigApplicationStatus,
+  GigContract,
+  GigRole,
   LateLimits,
   LoyaltyProgram,
   MealGroup,
@@ -122,6 +125,16 @@ const MESSAGES: Record<string, string> = {
   INVITE_OWN_STORE: "Este restaurante é seu: você já tem acesso ao salão. Envie o convite para a pessoa da equipe.",
   METHOD_NOT_ALLOWED: "Neste restaurante, essa forma de pagamento é recebida no caixa.",
   CASHIER_ONLY: "Só o caixa ou o dono pode fazer isso. Peça ajuda no caixa.",
+  GIG_NOT_FOUND: "Esta vaga não está mais disponível.",
+  GIG_CLOSED: "Esta vaga já foi preenchida, cancelada ou começou.",
+  GIG_FULL: "Todas as vagas deste dia já têm gente escolhida. Desfaça uma escolha para trocar.",
+  GIG_WITHDRAWN: "Esta pessoa desistiu da vaga.",
+  GIG_APPLIED: "Você já se candidatou a esta vaga.",
+  GIG_OWN_STORE: "Esta vaga é do seu restaurante.",
+  GIG_NEEDS_INVOICE: "Esta vaga pede nota fiscal. Procure uma que aceite pessoa física.",
+  GIG_APPLICATIONS_LIMIT: "Você já tem 20 candidaturas esperando resposta. Desista de uma para se candidatar a outra.",
+  GIG_DAY_INVALID: "O início precisa ser no futuro e em até 60 dias.",
+  GIG_LIMIT: "Seu restaurante já tem 20 vagas abertas. Cancele uma para anunciar outra.",
   INVALID_TRANSITION: "Este pedido já mudou de situação. Atualizamos a tela.",
   FST_ERR_RATE_LIMIT: "Muitas tentativas seguidas. Espere um minuto e tente de novo.",
 };
@@ -346,6 +359,34 @@ export interface OwnStore extends AddressSnapshot {
   updatedAt: string;
 }
 export type { MenuOption, OptionGroup, PublicUser };
+
+/** Vagas de diária */
+export interface Gig {
+  id: string;
+  role: GigRole;
+  contract: GigContract;
+  startsAt: string;
+  endsAt: string;
+  pay: number;
+  slots: number;
+  meal: boolean;
+  transport: boolean;
+  needsInvoice: boolean;
+  notes: string | null;
+  cancelledAt: string | null;
+}
+type GigStore = Pick<AddressSnapshot, "neighborhood" | "city" | "state"> & { name: string; slug: string };
+export type OpenGig = Gig & { left: number; store: GigStore };
+export interface MyGigApplication {
+  id: string;
+  status: GigApplicationStatus;
+  gig: Gig;
+  store: GigStore;
+  contact: { phone: string; street: string; number: string; complement: string | null } | null;
+}
+export type MerchantGig = Gig & {
+  applications: { id: string; name: string; phone: string; issuesInvoice: boolean; experience: string | null; status: GigApplicationStatus; otherDays: number }[];
+};
 
 /** Salão */
 export interface Spot {

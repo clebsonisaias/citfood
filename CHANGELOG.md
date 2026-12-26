@@ -21,6 +21,7 @@
 - 21/12/2026: revisão de UI (skills de UX): ícones nas categorias e na barra inferior (texto saiu de 11px para 12px, aba ativa marcada), endereço com ícone e seta, busca com rótulo e fonte de 16px (sem zoom no iPhone), estado vazio com ação “Cadastrar meu restaurante”, formulário de entrar com validação ao sair do campo e foco no primeiro erro, tela de sucesso com próximo passo, botão “Voltar”, “Tentar de novo” na página offline e “Em breve” no lugar de “Próxima entrega” nos painéis.
 
 ### Adicionado
+- 26/12/2026: vagas de diária (migração `0009_vagas`): a loja anuncia dia, horário e valor, como diária avulsa ou contrato intermitente; a pessoa se candidata pelo app; a loja escolhe e avisa pelo WhatsApp. Aviso quando a mesma pessoa repete diárias.
 - 26/12/2026: salão (migração `0008_salao`):
   - App do garçom para celular: mesas e comandas numeradas, pedido com adicionais e observação, conta enviada ao caixa.
   - Caixa: receber em dinheiro, Pix ou cartão, dividir a conta e estornar. A loja decide se o garçom também recebe.

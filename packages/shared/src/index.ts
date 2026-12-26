@@ -16,3 +16,4 @@ export * from "./reorder.js";
 export * from "./menu-alert.js";
 export * from "./summary.js";
 export * from "./dining.js";
+export * from "./gigs.js";

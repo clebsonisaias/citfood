@@ -64,6 +64,13 @@
       "when": 1798260278398,
       "tag": "0008_salao",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798316651921,
+      "tag": "0009_vagas",
+      "breakpoints": true
     }
   ]
 }

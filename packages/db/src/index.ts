@@ -6,3 +6,4 @@ export * from "./orders.js";
 export * from "./outbox.js";
 export * from "./loyalty.js";
 export * from "./menu-alerts.js";
+export * from "./gigs.js";
